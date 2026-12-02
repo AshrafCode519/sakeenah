@@ -346,7 +346,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'سُورَةُ ' + currentSurah.name,
+                      'سُورَةُ ${currentSurah.name}',
                       style: GoogleFonts.amiri(fontSize: 20, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(width: 4),
@@ -354,7 +354,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                   ],
                 ),
                 Text(
-                  ArabicUtils.getJuzName(currentJuz) + ' • صفحة ' + ArabicUtils.toArabicDigits(_currentPage),
+                  '${ArabicUtils.getJuzName(currentJuz)} • صفحة ${ArabicUtils.toArabicDigits(_currentPage)}',
                   style: GoogleFonts.cairo(
                     fontSize: 11,
                     color: isDark ? Colors.white70 : AppColors.goldLight,
@@ -374,33 +374,32 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
             ),
             color: _bookmarkPageNumber == _currentPage ? Colors.amber : null,
             tooltip: 'حفظ الفاصلة عند هذه الصفحة',
-            onPressed: () {
+            onPressed: () async {
               final startCoord = Quran15LinesService.pageStarts[(_currentPage - 1).clamp(0, 603)];
               final activeSurah = startCoord[0];
               final activeAyah = startCoord[1];
-              StorageService.getInstance().then((storage) {
-                storage.saveBookmark(
-                  surah: activeSurah,
-                  ayah: activeAyah,
-                  page: _currentPage,
-                );
-                if (!mounted) return;
-                setState(() {
-                  _bookmarkPageNumber = _currentPage;
-                  _bookmarkSurahNumber = activeSurah;
-                  _bookmarkAyahNumber = activeAyah;
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'تم حفظ الفاصلة عند صفحة ${ArabicUtils.toArabicDigits(_currentPage)} (آية ${ArabicUtils.toArabicDigits(activeAyah)})',
-                      style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
-                    ),
-                    backgroundColor: AppColors.primary,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+              final storage = await StorageService.getInstance();
+              await storage.saveBookmark(
+                surah: activeSurah,
+                ayah: activeAyah,
+                page: _currentPage,
+              );
+              if (!mounted) return;
+              setState(() {
+                _bookmarkPageNumber = _currentPage;
+                _bookmarkSurahNumber = activeSurah;
+                _bookmarkAyahNumber = activeAyah;
               });
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'تم حفظ الفاصلة عند صفحة ${ArabicUtils.toArabicDigits(_currentPage)} (آية ${ArabicUtils.toArabicDigits(activeAyah)})',
+                    style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+                  ),
+                  backgroundColor: AppColors.primary,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
             },
           ),
           // Toggle between 15-line Mushaf view and list cards view

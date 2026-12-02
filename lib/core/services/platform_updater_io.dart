@@ -135,24 +135,25 @@ class PlatformUpdater {
 
       final totalBytes = response.contentLength ?? asset.sizeBytes;
       int received = 0;
-      sink = targetFile.openWrite();
+      final fileSink = targetFile.openWrite();
+      sink = fileSink;
 
       await for (final chunk in response.stream) {
         if (isCancelled != null && isCancelled()) {
-          await sink.close();
+          await fileSink.close();
           sink = null;
           if (await targetFile.exists()) {
             await targetFile.delete();
           }
           return null;
         }
-        sink.add(chunk);
+        fileSink.add(chunk);
         received += chunk.length;
         onProgress(received, totalBytes);
       }
 
-      await sink.flush();
-      await sink.close();
+      await fileSink.flush();
+      await fileSink.close();
       sink = null;
       return targetFile.path;
     } catch (e) {

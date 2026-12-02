@@ -34,12 +34,10 @@ class SystemNotificationService {
   /// Attaches a lifecycle owner (e.g. HomeScreen) and starts the periodic scheduler.
   void attach() {
     _activeSubscribers++;
-    if (_schedulerTimer == null) {
-      _schedulerTimer = Timer.periodic(
-        const Duration(seconds: 30),
-        (_) => checkAndDispatchDueNotifications(),
-      );
-    }
+    _schedulerTimer ??= Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => checkAndDispatchDueNotifications(),
+    );
   }
 
   /// Detaches a lifecycle owner and cancels the timer when no owners remain.
