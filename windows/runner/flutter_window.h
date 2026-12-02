@@ -31,8 +31,12 @@ class FlutterWindow : public Win32Window {
  private:
   void SetupNotificationChannel();
   void EnsureTrayIcon();
+  void RestoreFromTray();
+  void ShowTrayContextMenu();
   bool ShowSystemNotification(const std::string& title,
                               const std::string& body);
+  bool ShowSystemNotificationWide(const std::wstring& wide_title,
+                                  const std::wstring& wide_body);
 
   // The project to run.
   flutter::DartProject project_;
@@ -45,6 +49,9 @@ class FlutterWindow : public Win32Window {
       notification_channel_;
   NOTIFYICONDATAW tray_nid_{};
   bool tray_icon_added_ = false;
+  bool minimize_to_tray_ = true;
+  bool force_close_ = false;
+  bool minimized_hint_shown_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/islamic_patterns.dart';
 import '../../../core/utils/arabic_numbers.dart';
 import '../../../core/services/quran_15_lines_service.dart';
@@ -16,6 +16,9 @@ class AyahMushafView extends StatefulWidget {
   final int? playingAyahGlobalNumber;
   final int? bookmarkAyahNumberInSurah;
   final int? bookmarkSurahNumber;
+  final Set<int> multiBookmarkedGlobalAyahs;
+  final Set<int> notedGlobalAyahs;
+  final bool isSpreadSidePage;
   final Function(AyahModel ayah) onAyahSelected;
   final VoidCallback? onNextPage;
   final VoidCallback? onPreviousPage;
@@ -30,6 +33,9 @@ class AyahMushafView extends StatefulWidget {
     required this.playingAyahGlobalNumber,
     required this.bookmarkAyahNumberInSurah,
     this.bookmarkSurahNumber,
+    this.multiBookmarkedGlobalAyahs = const {},
+    this.notedGlobalAyahs = const {},
+    this.isSpreadSidePage = false,
     required this.onAyahSelected,
     this.onNextPage,
     this.onPreviousPage,
@@ -86,7 +92,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                 children: [
                   Text(
                     'سُورَةُ ${primarySurah.name}',
-                    style: GoogleFonts.amiri(
+                    style: AppTypography.amiri(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -105,7 +111,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                       const SizedBox(width: 6),
                       Text(
                         'الحِزْبُ ${ArabicUtils.toArabicDigits(hizbNumber)}',
-                        style: GoogleFonts.cairo(
+                        style: AppTypography.cairo(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: isDark ? Colors.white60 : AppColors.goldDark,
@@ -115,7 +121,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                   ),
                   Text(
                     ArabicUtils.getJuzName(juzNumber),
-                    style: GoogleFonts.cairo(
+                    style: AppTypography.cairo(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: isDark ? AppColors.goldLight : AppColors.goldDark,
@@ -168,61 +174,69 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             ),
 
             // 3. الشريط السفلي لتقليب الصفحات ورقم الصفحة
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // زر السابقة (في اليمين لاتجاه القراءة العربي)
-                  TextButton.icon(
-                    onPressed: widget.hasPreviousPage ? widget.onPreviousPage : null,
-                    icon: const Icon(Icons.arrow_forward_ios_rounded, size: 13),
-                    label: Text(
-                      'السابقة',
-                      style: GoogleFonts.cairo(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.gold,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
-                    ),
-                  ),
-
-                  // شارة رقم الصفحة
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
-                    ),
-                    child: Text(
-                      '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
-                      style: GoogleFonts.cairo(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.goldLight : AppColors.goldDark,
+            if (!widget.isSpreadSidePage)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton.icon(
+                      onPressed: widget.hasPreviousPage ? widget.onPreviousPage : null,
+                      icon: const Icon(Icons.arrow_forward_ios_rounded, size: 13),
+                      label: Text(
+                        'السابقة',
+                        style: AppTypography.cairo(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.gold,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
                       ),
                     ),
-                  ),
-
-                  // زر التالية (في اليسار لاتجاه القراءة العربي)
-                  TextButton.icon(
-                    onPressed: widget.hasNextPage ? widget.onNextPage : null,
-                    label: Text(
-                      'التالية',
-                      style: GoogleFonts.cairo(fontSize: 12, fontWeight: FontWeight.bold),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
+                        style: AppTypography.cairo(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.arrow_back_ios_rounded, size: 13),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.gold,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
+                    TextButton.icon(
+                      onPressed: widget.hasNextPage ? widget.onNextPage : null,
+                      label: Text(
+                        'التالية',
+                        style: AppTypography.cairo(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                      icon: const Icon(Icons.arrow_back_ios_rounded, size: 13),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.gold,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
+                      ),
                     ),
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
+                  style: AppTypography.cairo(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.goldLight : AppColors.goldDark,
                   ),
-                ],
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -368,7 +382,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               // العنوان المخطوط
               Text(
                 title,
-                style: GoogleFonts.amiri(
+                style: AppTypography.amiri(
                   fontSize: 19,
                   fontWeight: FontWeight.bold,
                   color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -386,7 +400,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                 ),
                 child: Text(
                   subtitle,
-                  style: GoogleFonts.cairo(
+                  style: AppTypography.cairo(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w600,
                     color: isDark ? Colors.white70 : AppColors.goldDark,
@@ -467,7 +481,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               children: [
                 Text(
                   'سُورَةُ $surahName',
-                  style: GoogleFonts.amiri(
+                  style: AppTypography.amiri(
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
                     color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -483,7 +497,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                     ),
                     child: Text(
                       '$revelation • آيَاتُهَا ${ArabicUtils.toArabicDigits(versesCount)}',
-                      style: GoogleFonts.cairo(
+                      style: AppTypography.cairo(
                         fontSize: 9.5,
                         fontWeight: FontWeight.bold,
                         color: isDark ? AppColors.goldLight : AppColors.goldDark,
@@ -523,8 +537,8 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             ),
             Text(
               'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
-              style: GoogleFonts.amiri(
-                fontSize: 18.5,
+              style: AppTypography.quran(
+                fontSize: 19.0,
                 fontWeight: FontWeight.bold,
                 color: isDark ? AppColors.goldLight : AppColors.primary,
                 letterSpacing: 0.8,
@@ -558,8 +572,11 @@ class _AyahMushafViewState extends State<AyahMushafView> {
       final isSelected = (widget.selectedSurahNumber == null || widget.selectedSurahNumber == seg.surahNumber) &&
           widget.selectedAyahNumberInSurah == seg.ayahNumberInSurah;
       final isPlaying = widget.playingAyahGlobalNumber == seg.globalAyahNumber;
-      final isBookmarked = widget.bookmarkSurahNumber == seg.surahNumber &&
+      final isPrimaryBookmark = widget.bookmarkSurahNumber == seg.surahNumber &&
           widget.bookmarkAyahNumberInSurah == seg.ayahNumberInSurah;
+      final isMultiBookmarked =
+          widget.multiBookmarkedGlobalAyahs.contains(seg.globalAyahNumber);
+      final hasNote = widget.notedGlobalAyahs.contains(seg.globalAyahNumber);
 
       Color? bgColor;
       if (isPlaying) {
@@ -567,21 +584,22 @@ class _AyahMushafViewState extends State<AyahMushafView> {
       } else if (isSelected) {
         bgColor = isDark
             ? AppColors.gold.withValues(alpha: 0.25)
-            : const Color(0xFFEADBBE); // Warm parchment highlight like Ayah app
-      } else if (isBookmarked) {
+            : const Color(0xFFEADBBE);
+      } else if (isPrimaryBookmark || isMultiBookmarked) {
         bgColor = AppColors.primaryAccent.withValues(alpha: isDark ? 0.18 : 0.12);
+      } else if (hasNote) {
+        bgColor = Colors.amber.withValues(alpha: isDark ? 0.14 : 0.1);
       }
 
       if (seg.isVerseMarker) {
-        // علامة نهاية الآية المذهبة: ﴿١﴾
         final markerText = ' ﴿${ArabicUtils.toArabicDigits(seg.verseNumber ?? seg.ayahNumberInSurah)}﴾ ';
         spans.add(
           TextSpan(
             text: markerText,
-            style: GoogleFonts.amiri(
+            style: AppTypography.quran(
               fontSize: markerFontSize,
               fontWeight: FontWeight.bold,
-              color: isBookmarked
+              color: (isPrimaryBookmark || isMultiBookmarked)
                   ? Colors.redAccent
                   : isSelected
                       ? (isDark ? AppColors.goldLight : AppColors.primary)
@@ -592,13 +610,12 @@ class _AyahMushafViewState extends State<AyahMushafView> {
           ),
         );
       } else {
-        // كلمات الآية الكريمة
         spans.add(
           TextSpan(
             text: '${seg.text} ',
-            style: GoogleFonts.amiri(
+            style: AppTypography.quran(
               fontSize: verseFontSize,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: isDark ? const Color(0xFFF2F4F3) : const Color(0xFF141F1A),
               backgroundColor: bgColor,
               letterSpacing: isFrontispiecePage ? 0.35 : 0.2,

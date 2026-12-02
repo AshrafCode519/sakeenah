@@ -43,6 +43,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   int _receivedBytes = 0;
   int _totalBytes = 0;
   String? _downloadedPath;
+  String? _downloadedSha256;
   String? _downloadError;
 
   UpdateAsset? get _bestAsset =>
@@ -57,6 +58,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         _receivedBytes = 0;
         _totalBytes = asset.sizeBytes;
         _downloadedPath = null;
+        _downloadedSha256 = null;
         _downloadError = null;
       });
 
@@ -80,9 +82,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
         return;
       }
 
+      String? sha;
+      if (path != null) {
+        sha = await UpdateService.computeDownloadedFileSha256(path);
+      }
+
+      if (!mounted) return;
       setState(() {
         _isDownloading = false;
         _downloadedPath = path;
+        _downloadedSha256 = sha;
         if (path == null) {
           _downloadError = 'تعذّر تنزيل حزمة التحديث مباشرة. يمكنك فتح صفحة الإصدار على GitHub.';
         }
@@ -348,6 +357,17 @@ class _UpdateDialogState extends State<UpdateDialog> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
+                          if (_downloadedSha256 != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'SHA-256: ${_downloadedSha256!.substring(0, 16)}...${_downloadedSha256!.substring(_downloadedSha256!.length - 8)}',
+                              style: GoogleFonts.cairo(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primaryDark,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -357,32 +377,55 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
                   // Action Buttons
                   if (_downloadedPath != null)
-                    Row(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => UpdateService.openContainingFolder(_downloadedPath!),
-                            icon: const Icon(Icons.folder_open_rounded, size: 18),
-                            label: Text('فتح المجلد', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
-                              side: BorderSide(color: isDark ? AppColors.goldLight : AppColors.primary),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        if (UpdateService.supportsSilentInstall &&
+                            _downloadedPath!.toLowerCase().endsWith('.exe')) ...[
+                          ElevatedButton.icon(
+                            onPressed: () => UpdateService.installSilentlyAndExit(_downloadedPath!),
+                            icon: const Icon(Icons.auto_mode_rounded, size: 18),
+                            label: Text(
+                              'تثبيت تلقائي فوري وإعادة التشغيل',
+                              style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () => UpdateService.openDownloadedFile(_downloadedPath!),
-                            icon: const Icon(Icons.install_desktop_rounded, size: 18),
-                            label: Text('تثبيت التحديث', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
                               foregroundColor: AppColors.goldLight,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
                           ),
+                          const SizedBox(height: 8),
+                        ],
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => UpdateService.openContainingFolder(_downloadedPath!),
+                                icon: const Icon(Icons.folder_open_rounded, size: 18),
+                                label: Text('فتح المجلد', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
+                                  side: BorderSide(color: isDark ? AppColors.goldLight : AppColors.primary),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () => UpdateService.openDownloadedFile(_downloadedPath!),
+                                icon: const Icon(Icons.install_desktop_rounded, size: 18),
+                                label: Text('تشغيل المثبّت', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.gold,
+                                  foregroundColor: AppColors.primaryDark,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     )

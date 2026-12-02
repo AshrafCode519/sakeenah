@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -27,6 +28,8 @@ class PlatformUpdater {
 
   static bool get supportsDirectDownload =>
       Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+
+  static bool get supportsSilentInstall => Platform.isWindows;
 
   /// Selects the most appropriate release asset for the current OS.
   static UpdateAsset? pickBestAsset(List<UpdateAsset> assets) {
@@ -167,6 +170,34 @@ class PlatformUpdater {
       return null;
     } finally {
       client.close();
+    }
+  }
+
+  static Future<String?> computeFileSha256(String filePath) async {
+    try {
+      final file = File(filePath);
+      if (!await file.exists()) return null;
+      final digest = await sha256.bind(file.openRead()).first;
+      return digest.toString();
+    } catch (e) {
+      debugPrint('Failed to compute SHA-256: $e');
+      return null;
+    }
+  }
+
+  static Future<bool> installSilentlyAndExit(String filePath) async {
+    if (!Platform.isWindows) return false;
+    try {
+      await Process.start(
+        filePath,
+        const ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/RESTARTAPPLICATIONS'],
+        mode: ProcessStartMode.detached,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      exit(0);
+    } catch (e) {
+      debugPrint('Silent installer launch error: $e');
+      return false;
     }
   }
 

@@ -1,22 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+import 'app_typography.dart';
 
 class AppTheme {
-  static const List<String> fallbackFonts = [
-    'Cairo',
-    'Amiri',
-    'Segoe UI',
-    'Tahoma',
-    'Arial',
-    'sans-serif',
-  ];
+  static const List<String> fallbackFonts = AppTypography.fallback;
 
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      fontFamily: GoogleFonts.cairo().fontFamily,
+      fontFamily: 'Cairo',
       fontFamilyFallback: fallbackFonts,
       scaffoldBackgroundColor: AppColors.parchment,
       primaryColor: AppColors.primary,
@@ -34,7 +27,7 @@ class AppTheme {
         foregroundColor: AppColors.goldLight,
         elevation: 0,
         centerTitle: true,
-        titleTextStyle: GoogleFonts.cairo(
+        titleTextStyle: AppTypography.cairo(
           fontSize: 20,
           fontWeight: FontWeight.bold,
           color: AppColors.goldLight,
@@ -50,29 +43,29 @@ class AppTheme {
         ),
       ),
       textTheme: TextTheme(
-        displayLarge: GoogleFonts.amiri(
+        displayLarge: AppTypography.amiri(
           fontSize: 28,
           fontWeight: FontWeight.bold,
           color: AppColors.textDark,
           height: 1.8,
         ),
-        headlineMedium: GoogleFonts.cairo(
+        headlineMedium: AppTypography.cairo(
           fontSize: 22,
           fontWeight: FontWeight.bold,
           color: AppColors.primary,
         ),
-        titleLarge: GoogleFonts.cairo(
+        titleLarge: AppTypography.cairo(
           fontSize: 18,
           fontWeight: FontWeight.w700,
           color: AppColors.textDark,
         ),
-        bodyLarge: GoogleFonts.cairo(
+        bodyLarge: AppTypography.cairo(
           fontSize: 16,
           fontWeight: FontWeight.normal,
           color: AppColors.textDark,
           height: 1.6,
         ),
-        bodyMedium: GoogleFonts.cairo(
+        bodyMedium: AppTypography.cairo(
           fontSize: 14,
           color: AppColors.textMuted,
         ),
@@ -84,7 +77,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      fontFamily: GoogleFonts.cairo().fontFamily,
+      fontFamily: 'Cairo',
       fontFamilyFallback: fallbackFonts,
       scaffoldBackgroundColor: AppColors.darkBackground,
       primaryColor: AppColors.primaryLight,
@@ -102,7 +95,7 @@ class AppTheme {
         foregroundColor: AppColors.goldLight,
         elevation: 0,
         centerTitle: true,
-        titleTextStyle: GoogleFonts.cairo(
+        titleTextStyle: AppTypography.cairo(
           fontSize: 20,
           fontWeight: FontWeight.bold,
           color: AppColors.goldLight,
@@ -118,29 +111,29 @@ class AppTheme {
         ),
       ),
       textTheme: TextTheme(
-        displayLarge: GoogleFonts.amiri(
+        displayLarge: AppTypography.amiri(
           fontSize: 28,
           fontWeight: FontWeight.bold,
           color: AppColors.textLight,
           height: 1.8,
         ),
-        headlineMedium: GoogleFonts.cairo(
+        headlineMedium: AppTypography.cairo(
           fontSize: 22,
           fontWeight: FontWeight.bold,
           color: AppColors.goldLight,
         ),
-        titleLarge: GoogleFonts.cairo(
+        titleLarge: AppTypography.cairo(
           fontSize: 18,
           fontWeight: FontWeight.w700,
           color: AppColors.textLight,
         ),
-        bodyLarge: GoogleFonts.cairo(
+        bodyLarge: AppTypography.cairo(
           fontSize: 16,
           fontWeight: FontWeight.normal,
           color: AppColors.textLight,
           height: 1.6,
         ),
-        bodyMedium: GoogleFonts.cairo(
+        bodyMedium: AppTypography.cairo(
           fontSize: 14,
           color: Colors.white70,
         ),

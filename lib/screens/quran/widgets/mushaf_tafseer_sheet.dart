@@ -1,10 +1,11 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import '../../../core/services/quran_15_lines_service.dart';
+import '../../../core/services/storage_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../models/ayah_model.dart';
 import '../../../models/surah_model.dart';
 import '../../../core/utils/arabic_numbers.dart';
@@ -26,18 +27,55 @@ class MushafTafseerSheet extends StatefulWidget {
 class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
   String? _tafseerText;
   bool _isLoading = false;
+  late final TextEditingController _noteController;
+  bool _noteSaved = false;
 
   @override
   void initState() {
     super.initState();
+    _noteController = TextEditingController();
     _tafseerText = widget.ayah.tafseer ??
         Quran15LinesService.instance.getTafseer(
           widget.ayah.surahNumber,
           widget.ayah.numberInSurah,
         );
+    _loadNote();
     if (_tafseerText == null || _tafseerText!.isEmpty) {
       _fetchTafseer();
     }
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadNote() async {
+    final storage = await StorageService.getInstance();
+    final existing = storage.getAyahNote(widget.ayah.number);
+    if (existing != null && mounted) {
+      _noteController.text = existing;
+    }
+  }
+
+  Future<void> _saveNote() async {
+    final storage = await StorageService.getInstance();
+    await storage.saveAyahNote(widget.ayah.number, _noteController.text);
+    if (!mounted) return;
+    setState(() => _noteSaved = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _noteController.text.trim().isEmpty
+              ? 'تم مسح الخاطرة عن هذه الآية'
+              : 'تم حفظ الخاطرة للآية بنجاح',
+          style: AppTypography.cairo(),
+        ),
+        backgroundColor: AppColors.primary,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _fetchTafseer() async {
@@ -46,9 +84,10 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
       final url = Uri.parse(
         'https://api.alquran.cloud/v1/ayah/${widget.ayah.number}/ar.muyassar',
       );
-      final response = await http.get(url).timeout(const Duration(seconds: 6));
+      final response = await http.get(url).timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final data =
+            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
         final text = data['data']?['text'] as String?;
         if (text != null && text.trim().isNotEmpty) {
           Quran15LinesService.cacheTafseer(widget.ayah.number, text);
@@ -72,13 +111,18 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final displayTafseer = (_tafseerText != null && _tafseerText!.isNotEmpty)
         ? _tafseerText!
-        : 'تعذّر جلب التفسير الميسر حالياً (يرجى التحقق من الاتصال بالإنترنت).';
+        : 'تعذّر جلب التفسير الميسر حالياً (يرجى التحقق من الاتصال بالإنترنت، وعند فتح أي سورة بالاتصال سيُحفظ تفسيرها أوفلاين).';
 
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.75,
+        maxHeight: MediaQuery.of(context).size.height * 0.82,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        20,
+        24,
+        20 + MediaQuery.of(context).viewInsets.bottom,
+      ),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkSurface : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -88,7 +132,6 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Drag handle
           Center(
             child: Container(
               width: 44,
@@ -100,7 +143,6 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
             ),
           ),
           const SizedBox(height: 16),
-          // Header
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -109,8 +151,8 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                   const Icon(Icons.menu_book_rounded, color: AppColors.gold, size: 22),
                   const SizedBox(width: 8),
                   Text(
-                    'المختصر في التفسير',
-                    style: GoogleFonts.cairo(
+                    'التفسير والتدبر الشخصي',
+                    style: AppTypography.cairo(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -126,7 +168,7 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                 ),
                 child: Text(
                   'سورة ${widget.surah.name} : آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}',
-                  style: GoogleFonts.cairo(
+                  style: AppTypography.cairo(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
                     color: isDark ? AppColors.goldLight : AppColors.goldDark,
@@ -136,13 +178,11 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
             ],
           ),
           const SizedBox(height: 16),
-          // Scrollable Verse & Tafseer Content
           Expanded(
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Quranic Verse Card
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -153,8 +193,8 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                     child: Text(
                       '﴿ ${widget.ayah.text} ﴾',
                       textAlign: TextAlign.center,
-                      style: GoogleFonts.amiri(
-                        fontSize: 20,
+                      style: AppTypography.quran(
+                        fontSize: 21,
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : AppColors.textDark,
                         height: 1.9,
@@ -162,10 +202,9 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  // Tafseer Content
                   Text(
-                    'بيان المعنى:',
-                    style: GoogleFonts.cairo(
+                    'التفسير الميسّر:',
+                    style: AppTypography.cairo(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
                       color: AppColors.goldDark,
@@ -180,18 +219,71 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                   else
                     Text(
                       displayTafseer,
-                      style: GoogleFonts.cairo(
+                      style: AppTypography.cairo(
                         fontSize: 15,
                         color: isDark ? Colors.white70 : AppColors.textDark,
                         height: 1.7,
                       ),
                     ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
+                  // Personal Tadabbur Note Section
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'خاطرتك وملاحظتك على الآية:',
+                        style: AppTypography.cairo(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.primary,
+                        ),
+                      ),
+                      if (_noteSaved)
+                        Text(
+                          'محفوظة',
+                          style: AppTypography.cairo(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.success,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _noteController,
+                    maxLines: 3,
+                    onChanged: (_) {
+                      if (_noteSaved) setState(() => _noteSaved = false);
+                    },
+                    decoration: InputDecoration(
+                      hintText: 'اكتب تدبراً أو فائدة أو موضع حفظ لهذه الآية...',
+                      hintStyle: AppTypography.cairo(fontSize: 12.5, color: AppColors.textMuted),
+                      filled: true,
+                      fillColor: isDark ? AppColors.darkCard : AppColors.parchment,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: AppColors.gold.withValues(alpha: 0.3)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _saveNote,
+                      icon: const Icon(Icons.save_rounded, size: 18),
+                      label: Text(
+                        'حفظ الملاحظة',
+                        style: AppTypography.cairo(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
-          // Footer Actions
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -203,7 +295,7 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   icon: const Icon(Icons.copy_rounded, size: 18),
-                  label: Text('نسخ التفسير', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                  label: Text('نسخ التفسير', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(
                       text: '﴿ ${widget.ayah.text} ﴾\n[سورة ${widget.surah.name}: ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}]\n\nالتفسير:\n$displayTafseer',
@@ -211,7 +303,7 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('تم نسخ الآية وتفسيرها للحافظة', style: GoogleFonts.cairo()),
+                        content: Text('تم نسخ الآية وتفسيرها للحافظة', style: AppTypography.cairo()),
                         backgroundColor: AppColors.primary,
                       ),
                     );
@@ -227,7 +319,7 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
-                  child: Text('إغلاق', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                  child: Text('إغلاق', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
                   onPressed: () => Navigator.pop(context),
                 ),
               ),

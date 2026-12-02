@@ -8,7 +8,19 @@ class PlatformNotifier {
     required String title,
     required String body,
     int id = 100,
-  }) async {
-    return false;
-  }
+  }) async =>
+      false;
+
+  static Future<bool> setTrayBehavior({required bool minimizeToTray}) async =>
+      false;
+
+  static Future<bool> scheduleNotification({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime scheduledTime,
+  }) async =>
+      false;
+
+  static Future<bool> exitApp() async => false;
 }

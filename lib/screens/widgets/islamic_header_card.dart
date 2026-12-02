@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/theme/islamic_patterns.dart';
 import '../../core/services/prayer_times_service.dart';
 import '../../core/utils/arabic_numbers.dart';
@@ -89,7 +89,7 @@ class IslamicHeaderCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             hijriDate,
-                            style: GoogleFonts.cairo(
+                            style: AppTypography.cairo(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                               color: AppColors.goldLight,
@@ -110,7 +110,7 @@ class IslamicHeaderCard extends StatelessWidget {
                             const SizedBox(width: 5),
                             Text(
                               '${nextPrayer.nameArabic} : ${nextPrayer.formattedTime}',
-                              style: GoogleFonts.cairo(
+                              style: AppTypography.cairo(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.white,
@@ -142,7 +142,7 @@ class IslamicHeaderCard extends StatelessWidget {
                               const SizedBox(width: 6),
                               Text(
                                 'آية اليوم وتدبّرها',
-                                style: GoogleFonts.cairo(
+                                style: AppTypography.cairo(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.goldLight,
@@ -156,7 +156,7 @@ class IslamicHeaderCard extends StatelessWidget {
                           Text(
                             '﴿ الَّذِينَ آمَنُوا وَتَطْمَئِنُّ قُلُوبُهُم بِذِكْرِ اللَّهِ ۗ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾',
                             textAlign: TextAlign.center,
-                            style: GoogleFonts.amiri(
+                            style: AppTypography.quran(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
                               color: Colors.white,
@@ -166,7 +166,7 @@ class IslamicHeaderCard extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             'سورة الرعد - آية ٢٨',
-                            style: GoogleFonts.cairo(
+                            style: AppTypography.cairo(
                               fontSize: 11,
                               color: AppColors.goldLight.withValues(alpha: 0.8),
                             ),
@@ -205,7 +205,7 @@ class IslamicHeaderCard extends StatelessWidget {
                                 children: [
                                   Text(
                                     'موضع القراءة الحالي',
-                                    style: GoogleFonts.cairo(
+                                    style: AppTypography.cairo(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.primaryDark.withValues(alpha: 0.8),
@@ -213,7 +213,7 @@ class IslamicHeaderCard extends StatelessWidget {
                                   ),
                                   Text(
                                     'سورة $surahName • آية ${ArabicUtils.toArabicDigits(bookmarkAyahNumber)}',
-                                    style: GoogleFonts.cairo(
+                                    style: AppTypography.cairo(
                                       fontSize: 14,
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.primaryDark,
@@ -227,7 +227,7 @@ class IslamicHeaderCard extends StatelessWidget {
                             children: [
                               Text(
                                 'متابعة الورد',
-                                style: GoogleFonts.cairo(
+                                style: AppTypography.cairo(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.primaryDark,

@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../models/khatmah_plan.dart';
+import '../../models/location_model.dart';
+import '../../models/quran_bookmark.dart';
 
 class StorageService {
   static StorageService? _instance;
@@ -38,6 +41,7 @@ class StorageService {
     final daily = dailyTasbihCount + 1;
     await _prefs?.setInt('total_tasbih_count', total);
     await _prefs?.setInt('daily_tasbih_${_todayKey()}', daily);
+    await _syncTodayHistory();
   }
 
   Future<void> saveMasbahaState({
@@ -57,6 +61,7 @@ class StorageService {
   Future<void> resetDailyTasbih() async {
     await _prefs?.setInt('daily_tasbih_${_todayKey()}', 0);
     await _prefs?.setInt('masbaha_rounds_${_todayKey()}', 0);
+    await _syncTodayHistory();
   }
 
   // --- Daily Wird Rings Tracker ---
@@ -70,10 +75,12 @@ class StorageService {
 
   Future<void> setMorningWirdDone(bool value) async {
     await _prefs?.setBool('wird_morning_${_todayKey()}', value);
+    await _syncTodayHistory();
   }
 
   Future<void> setEveningWirdDone(bool value) async {
     await _prefs?.setBool('wird_evening_${_todayKey()}', value);
+    await _syncTodayHistory();
   }
 
   Future<void> markQuranPageRead(int pageNumber) async {
@@ -83,7 +90,9 @@ class StorageService {
     if (!pages.contains(pageStr)) {
       pages.add(pageStr);
       await _prefs?.setStringList(key, pages.toList());
+      await _syncTodayHistory();
     }
+    await advanceKhatmahIfAhead(pageNumber);
   }
 
   Future<void> addDailyQuranPage() async {
@@ -219,6 +228,455 @@ class StorageService {
   Future<void> setDarkMode(bool isDark) async {
     await _prefs?.setBool('is_dark_mode', isDark);
   }
+
+  // --- Multi-Bookmarks & Personal Ayah Notes ---
+  List<QuranBookmark> getBookmarks() {
+    final raw = _prefs?.getString('quran_bookmarks_v1');
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(QuranBookmark.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveBookmarks(List<QuranBookmark> bookmarks) async {
+    await _prefs?.setString(
+      'quran_bookmarks_v1',
+      jsonEncode(bookmarks.map((b) => b.toJson()).toList()),
+    );
+  }
+
+  Future<void> addOrUpdateBookmark(QuranBookmark bookmark) async {
+    final list = getBookmarks();
+    final idx = list.indexWhere(
+      (b) =>
+          b.id == bookmark.id ||
+          (b.surahNumber == bookmark.surahNumber &&
+              b.ayahNumber == bookmark.ayahNumber),
+    );
+    if (idx != -1) {
+      list[idx] = bookmark;
+    } else {
+      list.insert(0, bookmark);
+    }
+    await saveBookmarks(list);
+  }
+
+  Future<void> removeBookmark(String id) async {
+    final list = getBookmarks()..removeWhere((b) => b.id == id);
+    await saveBookmarks(list);
+  }
+
+  Map<int, String> getAllAyahNotes() {
+    final raw = _prefs?.getString('ayah_notes_v1');
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final res = <int, String>{};
+      decoded.forEach((k, v) {
+        final id = int.tryParse(k);
+        if (id != null && v is String && v.trim().isNotEmpty) {
+          res[id] = v;
+        }
+      });
+      return res;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  String? getAyahNote(int globalAyahNumber) => getAllAyahNotes()[globalAyahNumber];
+
+  Future<void> saveAyahNote(int globalAyahNumber, String note) async {
+    final notes = getAllAyahNotes();
+    final trimmed = note.trim();
+    if (trimmed.isEmpty) {
+      notes.remove(globalAyahNumber);
+    } else {
+      notes[globalAyahNumber] = trimmed;
+    }
+    final serialized = <String, String>{};
+    notes.forEach((k, v) => serialized[k.toString()] = v);
+    await _prefs?.setString('ayah_notes_v1', jsonEncode(serialized));
+  }
+
+  // --- Persisted Offline Tafseer Cache ---
+  Map<int, String> loadPersistedTafseerMap() {
+    final raw = _prefs?.getString('persisted_tafseer_cache_v1');
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final map = <int, String>{};
+      decoded.forEach((k, v) {
+        final keyInt = int.tryParse(k);
+        if (keyInt != null && v is String && v.isNotEmpty) {
+          map[keyInt] = v;
+        }
+      });
+      return map;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> savePersistedTafseerBatch(Map<int, String> entries) async {
+    if (entries.isEmpty) return;
+    final current = loadPersistedTafseerMap();
+    current.addAll(entries);
+    // Keep cache bounded (~6236 max is fine, guard against corrupt huge bloat)
+    final serialized = <String, String>{};
+    current.forEach((k, v) => serialized[k.toString()] = v);
+    await _prefs?.setString('persisted_tafseer_cache_v1', jsonEncode(serialized));
+  }
+
+  // --- Khatmah Planner & Habit Streaks ---
+  KhatmahPlan? getKhatmahPlan() {
+    final raw = _prefs?.getString('khatmah_plan_v1');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return KhatmahPlan.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveKhatmahPlan(KhatmahPlan plan) async {
+    await _prefs?.setString('khatmah_plan_v1', jsonEncode(plan.toJson()));
+  }
+
+  Future<void> clearKhatmahPlan() async {
+    await _prefs?.remove('khatmah_plan_v1');
+  }
+
+  Future<void> advanceKhatmahIfAhead(int pageNumber) async {
+    final plan = getKhatmahPlan();
+    if (plan == null || !plan.isActive) return;
+    final clamped = pageNumber.clamp(1, KhatmahPlan.totalMushafPages);
+    if (clamped > plan.currentPage && clamped >= plan.startPage) {
+      await saveKhatmahPlan(plan.copyWith(currentPage: clamped));
+    }
+  }
+
+  Map<String, DailyWirdHistoryEntry> getHistoryMap() {
+    final raw = _prefs?.getString('history_days_v1');
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final map = <String, DailyWirdHistoryEntry>{};
+      decoded.forEach((k, v) {
+        if (v is Map<String, dynamic>) {
+          map[k] = DailyWirdHistoryEntry.fromJson(k, v);
+        }
+      });
+      return map;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveHistoryMap(Map<String, DailyWirdHistoryEntry> entries) async {
+    final serialized = <String, dynamic>{};
+    entries.forEach((k, v) => serialized[k] = v.toJson());
+    await _prefs?.setString('history_days_v1', jsonEncode(serialized));
+  }
+
+  Future<void> _syncTodayHistory() async {
+    final map = getHistoryMap();
+    final key = _isoTodayKey();
+    map[key] = DailyWirdHistoryEntry(
+      dateKey: key,
+      quranPages: dailyQuranPages,
+      tasbihCount: dailyTasbihCount,
+      morningDone: morningWirdDone,
+      eveningDone: eveningWirdDone,
+    );
+    await saveHistoryMap(map);
+  }
+
+  int getCurrentStreakDays({DateTime? now}) {
+    final map = getHistoryMap();
+    final ref = now ?? DateTime.now();
+    var cursor = DateTime(ref.year, ref.month, ref.day);
+    int streak = 0;
+
+    // Allow streak to continue if user hasn't finished today yet but yesterday was active.
+    final todayIso = _formatIsoDate(cursor);
+    if (!(map[todayIso]?.hasAnyActivity ?? false)) {
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+
+    while (true) {
+      final iso = _formatIsoDate(cursor);
+      final entry = map[iso];
+      if (entry != null && entry.hasAnyActivity) {
+        streak++;
+        cursor = cursor.subtract(const Duration(days: 1));
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  int getLongestStreakDays() {
+    final map = getHistoryMap();
+    if (map.isEmpty) return 0;
+    final activeDates = map.values
+        .where((e) => e.hasAnyActivity)
+        .map((e) => DateTime.tryParse(e.dateKey))
+        .whereType<DateTime>()
+        .map((d) => DateTime(d.year, d.month, d.day))
+        .toSet()
+        .toList()
+      ..sort();
+    if (activeDates.isEmpty) return 0;
+
+    int best = 1;
+    int run = 1;
+    for (int i = 1; i < activeDates.length; i++) {
+      if (activeDates[i].difference(activeDates[i - 1]).inDays == 1) {
+        run++;
+        if (run > best) best = run;
+      } else {
+        run = 1;
+      }
+    }
+    return best;
+  }
+
+  // --- Desktop, Audio, Prayer Method & Custom Location Settings ---
+  bool get athanSoundEnabled => _prefs?.getBool('athan_sound_enabled') ?? true;
+  Future<void> setAthanSoundEnabled(bool value) async {
+    await _prefs?.setBool('athan_sound_enabled', value);
+  }
+
+  bool get minimizeToTrayOnClose =>
+      _prefs?.getBool('minimize_to_tray_on_close') ?? true;
+  Future<void> setMinimizeToTrayOnClose(bool value) async {
+    await _prefs?.setBool('minimize_to_tray_on_close', value);
+  }
+
+  bool get doublePageDesktopMushaf =>
+      _prefs?.getBool('double_page_desktop_mushaf') ?? true;
+  Future<void> setDoublePageDesktopMushaf(bool value) async {
+    await _prefs?.setBool('double_page_desktop_mushaf', value);
+  }
+
+  /// Null or <= 0 means automatic method for the chosen location.
+  int get prayerCalculationMethodOverride =>
+      _prefs?.getInt('prayer_method_override') ?? 0;
+  Future<void> setPrayerCalculationMethodOverride(int methodId) async {
+    await _prefs?.setInt('prayer_method_override', methodId);
+  }
+
+  LocationModel? getCustomLocation() {
+    final raw = _prefs?.getString('custom_prayer_location_v1');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      return LocationModel(
+        country: m['country'] as String? ?? 'مخصص',
+        city: m['city'] as String? ?? 'موقعك الحالي',
+        governorate: m['governorate'] as String?,
+        latitude: (m['latitude'] as num).toDouble(),
+        longitude: (m['longitude'] as num).toDouble(),
+        utcOffset: (m['utcOffset'] as num).toDouble(),
+        methodName: m['methodName'] as String? ?? 'الحساب الفلكي المخصص',
+        methodId: (m['methodId'] as num?)?.toInt() ?? 5,
+        fajrAngle: (m['fajrAngle'] as num?)?.toDouble() ?? 18.0,
+        ishaAngle: (m['ishaAngle'] as num?)?.toDouble() ?? 17.5,
+        ishaInterval90: m['ishaInterval90'] as bool? ?? false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveCustomLocation(LocationModel? loc) async {
+    if (loc == null) {
+      await _prefs?.remove('custom_prayer_location_v1');
+      return;
+    }
+    await _prefs?.setString(
+      'custom_prayer_location_v1',
+      jsonEncode({
+        'country': loc.country,
+        'city': loc.city,
+        'governorate': loc.governorate,
+        'latitude': loc.latitude,
+        'longitude': loc.longitude,
+        'utcOffset': loc.utcOffset,
+        'methodName': loc.methodName,
+        'methodId': loc.methodId,
+        'fajrAngle': loc.fajrAngle,
+        'ishaAngle': loc.ishaAngle,
+        'ishaInterval90': loc.ishaInterval90,
+      }),
+    );
+  }
+
+  // --- Full JSON Backup & Restore ---
+  String exportBackupJson() {
+    final payload = {
+      'app': 'sakeenah',
+      'backupVersion': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'bookmark': {
+        'surah': bookmarkSurah,
+        'ayah': bookmarkAyah,
+        'page': bookmarkPage,
+      },
+      'bookmarks': getBookmarks().map((b) => b.toJson()).toList(),
+      'ayahNotes': getAllAyahNotes().map((k, v) => MapEntry(k.toString(), v)),
+      'khatmahPlan': getKhatmahPlan()?.toJson(),
+      'history': getHistoryMap().map((k, v) => MapEntry(k, v.toJson())),
+      'totalTasbihCount': totalTasbihCount,
+      'settings': {
+        'isDarkMode': isDarkMode,
+        'selectedReciter': selectedReciter,
+        'floatingAthkarEnabled': floatingAthkarEnabled,
+        'floatingIntervalMinutes': floatingIntervalMinutes,
+        'systemNotificationsEnabled': systemNotificationsEnabled,
+        'prayerNotificationsEnabled': prayerNotificationsEnabled,
+        'athanSoundEnabled': athanSoundEnabled,
+        'minimizeToTrayOnClose': minimizeToTrayOnClose,
+        'doublePageDesktopMushaf': doublePageDesktopMushaf,
+        'prayerCalculationMethodOverride': prayerCalculationMethodOverride,
+        'selectedCountry': selectedCountry,
+        'selectedCity': selectedCity,
+        'selectedGovernorate': selectedGovernorate,
+      },
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  Future<bool> importBackupJson(String rawJson) async {
+    try {
+      final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+      if (decoded['app'] != 'sakeenah') return false;
+
+      final bm = decoded['bookmark'] as Map<String, dynamic>?;
+      if (bm != null) {
+        await saveBookmark(
+          surah: (bm['surah'] as num?)?.toInt() ?? 1,
+          ayah: (bm['ayah'] as num?)?.toInt() ?? 1,
+          page: (bm['page'] as num?)?.toInt() ?? 1,
+        );
+      }
+
+      final bms = decoded['bookmarks'] as List<dynamic>?;
+      if (bms != null) {
+        await saveBookmarks(
+          bms
+              .whereType<Map<String, dynamic>>()
+              .map(QuranBookmark.fromJson)
+              .toList(),
+        );
+      }
+
+      final notes = decoded['ayahNotes'] as Map<String, dynamic>?;
+      if (notes != null) {
+        final serialized = <String, String>{};
+        notes.forEach((k, v) {
+          if (v is String && v.trim().isNotEmpty) {
+            serialized[k] = v;
+          }
+        });
+        await _prefs?.setString('ayah_notes_v1', jsonEncode(serialized));
+      }
+
+      final plan = decoded['khatmahPlan'] as Map<String, dynamic>?;
+      if (plan != null) {
+        await saveKhatmahPlan(KhatmahPlan.fromJson(plan));
+      }
+
+      final history = decoded['history'] as Map<String, dynamic>?;
+      if (history != null) {
+        final parsed = <String, DailyWirdHistoryEntry>{};
+        history.forEach((k, v) {
+          if (v is Map<String, dynamic>) {
+            parsed[k] = DailyWirdHistoryEntry.fromJson(k, v);
+          }
+        });
+        await saveHistoryMap(parsed);
+      }
+
+      final totalTasbih = (decoded['totalTasbihCount'] as num?)?.toInt();
+      if (totalTasbih != null && totalTasbih >= 0) {
+        await _prefs?.setInt('total_tasbih_count', totalTasbih);
+      }
+
+      final settings = decoded['settings'] as Map<String, dynamic>?;
+      if (settings != null) {
+        if (settings['isDarkMode'] is bool) {
+          await setDarkMode(settings['isDarkMode'] as bool);
+        }
+        if (settings['selectedReciter'] is String) {
+          await setSelectedReciter(settings['selectedReciter'] as String);
+        }
+        if (settings['floatingAthkarEnabled'] is bool) {
+          await setFloatingAthkarEnabled(
+            settings['floatingAthkarEnabled'] as bool,
+          );
+        }
+        if (settings['floatingIntervalMinutes'] is num) {
+          await setFloatingInterval(
+            (settings['floatingIntervalMinutes'] as num).toInt(),
+          );
+        }
+        if (settings['systemNotificationsEnabled'] is bool) {
+          await setSystemNotificationsEnabled(
+            settings['systemNotificationsEnabled'] as bool,
+          );
+        }
+        if (settings['prayerNotificationsEnabled'] is bool) {
+          await setPrayerNotificationsEnabled(
+            settings['prayerNotificationsEnabled'] as bool,
+          );
+        }
+        if (settings['athanSoundEnabled'] is bool) {
+          await setAthanSoundEnabled(settings['athanSoundEnabled'] as bool);
+        }
+        if (settings['minimizeToTrayOnClose'] is bool) {
+          await setMinimizeToTrayOnClose(
+            settings['minimizeToTrayOnClose'] as bool,
+          );
+        }
+        if (settings['doublePageDesktopMushaf'] is bool) {
+          await setDoublePageDesktopMushaf(
+            settings['doublePageDesktopMushaf'] as bool,
+          );
+        }
+        if (settings['prayerCalculationMethodOverride'] is num) {
+          await setPrayerCalculationMethodOverride(
+            (settings['prayerCalculationMethodOverride'] as num).toInt(),
+          );
+        }
+        final country = settings['selectedCountry'] as String?;
+        final city = settings['selectedCity'] as String?;
+        final gov = settings['selectedGovernorate'] as String?;
+        if (country != null && city != null) {
+          await setPrayerLocation(country, city, gov);
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  String _formatIsoDate(DateTime d) {
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '${d.year}-$m-$day';
+  }
+
+  String _isoTodayKey() => _formatIsoDate(DateTime.now());
 
   String _todayKey() {
     final now = DateTime.now();

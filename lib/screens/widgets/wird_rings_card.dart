@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/utils/arabic_numbers.dart';
 
 class WirdRingsCard extends StatelessWidget {
@@ -8,11 +8,14 @@ class WirdRingsCard extends StatelessWidget {
   final bool eveningDone;
   final int quranPages;
   final int tasbihCount;
+  final int streakDays;
+  final int? khatmahPercent;
   final VoidCallback? onRefresh;
   final VoidCallback? onMorningTap;
   final VoidCallback? onEveningTap;
   final VoidCallback? onQuranTap;
   final VoidCallback? onTasbihTap;
+  final VoidCallback? onKhatmahTap;
 
   const WirdRingsCard({
     super.key,
@@ -20,11 +23,14 @@ class WirdRingsCard extends StatelessWidget {
     required this.eveningDone,
     required this.quranPages,
     required this.tasbihCount,
+    this.streakDays = 0,
+    this.khatmahPercent,
     this.onRefresh,
     this.onMorningTap,
     this.onEveningTap,
     this.onQuranTap,
     this.onTasbihTap,
+    this.onKhatmahTap,
   });
 
   @override
@@ -75,7 +81,7 @@ class WirdRingsCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   Text(
                     'حلقات الورد اليومي',
-                    style: GoogleFonts.cairo(
+                    style: AppTypography.cairo(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
                       color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -83,21 +89,52 @@ class WirdRingsCard extends StatelessWidget {
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
-                ),
-                child: Text(
-                  '${ArabicUtils.toArabicDigits((progress * 100).round())}% مكتمل',
-                  style: GoogleFonts.cairo(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primaryAccent,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (streakDays > 0) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.gold.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.local_fire_department_rounded,
+                              size: 14, color: AppColors.goldDark),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${ArabicUtils.toArabicDigits(streakDays)} ي',
+                            style: AppTypography.cairo(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+                    ),
+                    child: Text(
+                      '${ArabicUtils.toArabicDigits((progress * 100).round())}% مكتمل',
+                      style: AppTypography.cairo(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.primaryAccent,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
@@ -146,6 +183,43 @@ class WirdRingsCard extends StatelessWidget {
               ),
             ],
           ),
+          if (onKhatmahTap != null) ...[
+            const SizedBox(height: 14),
+            InkWell(
+              onTap: onKhatmahTap,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.gold.withValues(alpha: isDark ? 0.14 : 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.auto_stories_rounded, size: 18, color: AppColors.gold),
+                        const SizedBox(width: 8),
+                        Text(
+                          khatmahPercent != null
+                              ? 'خطة الختمة (${ArabicUtils.toArabicDigits(khatmahPercent!)}%) وسجل الالتزام'
+                              : 'مُخطّط الختمة الذكي وسجل الالتزام',
+                          style: AppTypography.cairo(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.goldLight : AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: AppColors.gold),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -202,7 +276,7 @@ class WirdRingsCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               title,
-              style: GoogleFonts.cairo(
+              style: AppTypography.cairo(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: isDark ? Colors.white70 : AppColors.textDark,
@@ -211,7 +285,7 @@ class WirdRingsCard extends StatelessWidget {
             if (subtitle != null)
               Text(
                 subtitle,
-                style: GoogleFonts.cairo(
+                style: AppTypography.cairo(
                   fontSize: 10,
                   color: AppColors.textMuted,
                 ),

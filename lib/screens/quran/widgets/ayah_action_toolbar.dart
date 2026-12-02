@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../models/ayah_model.dart';
 import '../../../models/surah_model.dart';
 import '../../../core/utils/arabic_numbers.dart';
@@ -13,6 +13,7 @@ class AyahActionToolbar extends StatelessWidget {
   final VoidCallback onPlay;
   final VoidCallback onTafseer;
   final VoidCallback onBookmark;
+  final VoidCallback? onAddBookmarkTag;
   final VoidCallback onShareCard;
   final VoidCallback onCopy;
   final VoidCallback onClose;
@@ -26,6 +27,7 @@ class AyahActionToolbar extends StatelessWidget {
     required this.onPlay,
     required this.onTafseer,
     required this.onBookmark,
+    this.onAddBookmarkTag,
     required this.onShareCard,
     required this.onCopy,
     required this.onClose,
@@ -34,7 +36,7 @@ class AyahActionToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         gradient: AppColors.islamicGradient,
         borderRadius: BorderRadius.circular(24),
@@ -50,7 +52,6 @@ class AyahActionToolbar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Top Header: Verse Info & Close Button
           Padding(
             padding: const EdgeInsets.only(top: 10, left: 16, right: 16),
             child: Row(
@@ -66,7 +67,7 @@ class AyahActionToolbar extends StatelessWidget {
                       ),
                       child: Text(
                         'سورة ${surah.name} : آية ${ArabicUtils.toArabicDigits(ayah.numberInSurah)}',
-                        style: GoogleFonts.cairo(
+                        style: AppTypography.cairo(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                           color: AppColors.goldLight,
@@ -78,7 +79,7 @@ class AyahActionToolbar extends StatelessWidget {
                       const Icon(Icons.bookmark_rounded, color: Colors.redAccent, size: 16),
                       Text(
                         'موضع الفاصل',
-                        style: GoogleFonts.cairo(fontSize: 11, color: Colors.white70),
+                        style: AppTypography.cairo(fontSize: 11, color: Colors.white70),
                       ),
                     ],
                   ],
@@ -93,9 +94,8 @@ class AyahActionToolbar extends StatelessWidget {
             ),
           ),
           const Divider(color: Colors.white24, height: 12),
-          // Actions Buttons Row
           Padding(
-            padding: const EdgeInsets.only(bottom: 12, left: 12, right: 12),
+            padding: const EdgeInsets.only(bottom: 12, left: 8, right: 8),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
@@ -113,10 +113,17 @@ class AyahActionToolbar extends StatelessWidget {
                 ),
                 _buildActionButton(
                   icon: isBookmarked ? Icons.bookmark_added_rounded : Icons.bookmark_border_rounded,
-                  label: 'فاصل',
+                  label: 'ختمة',
                   color: isBookmarked ? Colors.redAccent : Colors.white,
                   onTap: onBookmark,
                 ),
+                if (onAddBookmarkTag != null)
+                  _buildActionButton(
+                    icon: Icons.bookmarks_outlined,
+                    label: 'وسم',
+                    color: Colors.white,
+                    onTap: onAddBookmarkTag!,
+                  ),
                 _buildActionButton(
                   icon: Icons.style_rounded,
                   label: 'بطاقة',
@@ -147,7 +154,7 @@ class AyahActionToolbar extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -155,7 +162,7 @@ class AyahActionToolbar extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               label,
-              style: GoogleFonts.cairo(
+              style: AppTypography.cairo(
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
                 color: color,

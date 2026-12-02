@@ -6,8 +6,8 @@ import 'platform_updater.dart';
 import 'storage_service.dart';
 
 class UpdateService {
-  static const String currentVersion = '1.1.0';
-  static const int currentBuildNumber = 2;
+  static const String currentVersion = '2.0.0';
+  static const int currentBuildNumber = 3;
   static const String githubOwner = 'AshrafCode519';
   static const String githubRepo = 'sakeenah';
   static const Duration autoCheckInterval = Duration(hours: 12);
@@ -26,6 +26,9 @@ class UpdateService {
 
   static bool get supportsDirectDownload =>
       !kIsWeb && PlatformUpdater.supportsDirectDownload;
+
+  static bool get supportsSilentInstall =>
+      !kIsWeb && PlatformUpdater.supportsSilentInstall;
 
   /// Normalizes a version tag like "v1.2.3+4" or "1.2.3-beta" into "1.2.3".
   static String normalizeVersion(String raw) {
@@ -224,6 +227,14 @@ class UpdateService {
       onProgress: onProgress,
       isCancelled: isCancelled,
     );
+  }
+
+  static Future<String?> computeDownloadedFileSha256(String filePath) {
+    return PlatformUpdater.computeFileSha256(filePath);
+  }
+
+  static Future<bool> installSilentlyAndExit(String filePath) {
+    return PlatformUpdater.installSilentlyAndExit(filePath);
   }
 
   static Future<bool> openDownloadedFile(String filePath) {

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,7 +13,8 @@ import 'package:sakeenah/core/services/system_notification_service.dart';
 import 'package:sakeenah/core/services/update_service.dart';
 import 'package:sakeenah/core/services/platform_updater.dart';
 import 'package:sakeenah/data/locations_data.dart';
-import 'package:sakeenah/models/app_update_info.dart';
+import 'package:sakeenah/models/khatmah_plan.dart';
+import 'package:sakeenah/models/quran_bookmark.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +24,23 @@ void main() {
     await tester.pumpWidget(const SakeenahApp(initialIsDark: false));
     await tester.pumpAndSettle();
     expect(find.text('سَكِينة'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('Sakeenah renders NavigationRail on wide desktop viewports',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const SakeenahApp(initialIsDark: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
   });
 
   group('ArabicUtils', () {
@@ -38,7 +57,7 @@ void main() {
   });
 
   group('Quran15LinesService', () {
-    test('maps Juz and Hizb boundaries accurately', () {
+    test('maps Juz, Hizb, and global ayah references accurately', () {
       expect(Quran15LinesService.getJuzForPage(1), 1);
       expect(Quran15LinesService.getJuzForPage(21), 1);
       expect(Quran15LinesService.getJuzForPage(22), 2);
@@ -47,9 +66,15 @@ void main() {
       expect(Quran15LinesService.getJuzForPage(582), 30);
       expect(Quran15LinesService.getHizbForPage(1), 1);
       expect(Quran15LinesService.getHizbForPage(604), 60);
+      expect(Quran15LinesService.getHizbStartPage(1), 1);
+
+      final ref = Quran15LinesService.getSurahAndAyahFromGlobal(262); // 2:255
+      expect(ref.surahNumber, 2);
+      expect(ref.ayahNumberInSurah, 255);
     });
 
-    test('parses all 114 surah headers and multi-surah pages accurately', () async {
+    test('parses all 114 surahs and performs offline diacritic-free ayah search',
+        () async {
       await Quran15LinesService.instance.init();
 
       final p604 = Quran15LinesService.instance.parsePage(604);
@@ -78,11 +103,21 @@ void main() {
         Quran15LinesService.instance.getFullAyahText(114, 6),
         isNotEmpty,
       );
+
+      final searchResults =
+          Quran15LinesService.instance.searchAyahs('تطمئن القلوب');
+      expect(searchResults, isNotEmpty);
+      expect(
+        searchResults.any(
+          (r) => r.surah.number == 13 && r.ayahNumberInSurah == 28,
+        ),
+        isTrue,
+      );
     });
   });
 
   group('PrayerTimesService & LocationsData', () {
-    test('computes valid ordered prayer times for Cairo in winter', () {
+    test('computes valid ordered prayer times and night thirds for Cairo', () {
       final cairo = LocationsData.getLocation('مصر', 'القاهرة', 'محافظة القاهرة');
       final times = PrayerTimesService.getTodayPrayerTimes(
         location: cairo,
@@ -92,13 +127,17 @@ void main() {
       for (int i = 0; i < times.length - 1; i++) {
         expect(times[i].time.isBefore(times[i + 1].time), isTrue);
       }
-      // Cairo Dhuhr in early December is around 11:44 AM (between 11:30 and 12:00)
       final dhuhr = times[2].time;
       expect(dhuhr.hour, 11);
       expect(dhuhr.minute, inInclusiveRange(30, 59));
+
+      final thirds = PrayerTimesService.computeNightThirds(times);
+      expect(thirds, isNotNull);
+      expect(thirds!.midnight.isAfter(times[4].time), isTrue);
+      expect(thirds.lastThirdStart.isAfter(thirds.midnight), isTrue);
     });
 
-    test('computes Kuwaiti Hijri date and Qibla bearing accurately', () {
+    test('computes Kuwaiti Hijri date, Qibla bearing, and method override', () {
       final hijri = PrayerTimesService.getApproximateHijriDate(DateTime(2026, 12, 2));
       expect(hijri, contains('1448 هـ'));
       expect(hijri, contains('جمادى'));
@@ -106,28 +145,85 @@ void main() {
       final cairo = LocationsData.allLocations.first;
       final qibla = PrayerTimesService.getQiblaAngleDegrees(cairo);
       expect(qibla, inInclusiveRange(130.0, 142.0));
+
+      final overridden = PrayerTimesService.applyMethodOverride(cairo, 4);
+      expect(overridden.methodId, 4);
+      expect(overridden.ishaInterval90, isTrue);
     });
 
-    test('resolves shared governorate cities accurately', () {
+    test('resolves shared governorate cities and auto-detects from JSON', () async {
       final khobar = LocationsData.getLocation('السعودية', 'الخبر', 'المنطقة الشرقية');
       expect(khobar.city, 'الخبر');
 
       final omdurman = LocationsData.getLocation('السودان', 'أم درمان', 'ولاية الخرطوم');
       expect(omdurman.city, 'أم درمان');
+
+      final mockClient = MockClient((_) async {
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'city': 'Cairo',
+            'country_name': 'Egypt',
+            'latitude': 30.0444,
+            'longitude': 31.2357,
+            'utc_offset': '+0200',
+          })),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final detected =
+          await PrayerTimesService.detectLocationFromNetwork(client: mockClient);
+      expect(detected, isNotNull);
+      expect(detected!.city, 'Cairo');
+      expect(detected.utcOffset, 2.0);
     });
   });
 
-  group('StorageService', () {
-    test('deduplicates daily Quran pages and persists reciter', () async {
+  group('StorageService, KhatmahPlan, Streaks & Backup', () {
+    test('deduplicates pages, tracks Khatmah & streaks, and round-trips JSON backup',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
-      await storage.markQuranPageRead(1);
-      await storage.markQuranPageRead(1);
-      await storage.markQuranPageRead(2);
-      expect(storage.dailyQuranPages, 2);
 
+      final plan = KhatmahPlan(
+        isActive: true,
+        title: 'ختمة ٣٠ يوماً',
+        startDate: DateTime.now(),
+        targetDays: 30,
+        startPage: 1,
+        currentPage: 1,
+      );
+      await storage.saveKhatmahPlan(plan);
+
+      await storage.markQuranPageRead(1);
+      await storage.markQuranPageRead(1);
+      await storage.markQuranPageRead(25);
+      expect(storage.dailyQuranPages, 2);
+      expect(storage.getKhatmahPlan()?.currentPage, 25);
+      expect(storage.getCurrentStreakDays(), 1);
+      expect(storage.getLongestStreakDays(), 1);
+
+      await storage.addOrUpdateBookmark(QuranBookmark(
+        id: '2_255',
+        surahNumber: 2,
+        ayahNumber: 255,
+        pageNumber: 42,
+        label: 'آية الكرسي',
+        colorValue: 0xFFD4AF37,
+        createdAt: DateTime(2026, 12, 2),
+      ));
+      await storage.saveAyahNote(262, 'تدبر آية الكرسي');
       await storage.setSelectedReciter('ar.husary');
-      expect(storage.selectedReciter, 'ar.husary');
+
+      final backupJson = storage.exportBackupJson();
+      SharedPreferences.setMockInitialValues({});
+      final freshStorage = await StorageService.getInstance();
+      final imported = await freshStorage.importBackupJson(backupJson);
+      expect(imported, isTrue);
+      expect(freshStorage.selectedReciter, 'ar.husary');
+      expect(freshStorage.getBookmarks().length, 1);
+      expect(freshStorage.getAyahNote(262), 'تدبر آية الكرسي');
+      expect(freshStorage.getKhatmahPlan()?.currentPage, 25);
     });
   });
 
@@ -137,11 +233,12 @@ void main() {
       expect(UpdateService.normalizeVersion('V2.0.1-beta'), '2.0.1');
       expect(UpdateService.compareVersions('1.10.0', '1.2.0'), greaterThan(0));
       expect(UpdateService.compareVersions('1.0.0+2', '1.0.0'), 0);
-      expect(UpdateService.isNewerVersion('v1.0.1', localVersion: '1.0.0'), isTrue);
-      expect(UpdateService.isNewerVersion('v1.0.0', localVersion: '1.0.0'), isFalse);
+      expect(UpdateService.isNewerVersion('v2.1.0', localVersion: '2.0.0'), isTrue);
+      expect(UpdateService.isNewerVersion('v2.0.0', localVersion: '2.0.0'), isFalse);
     });
 
-    test('parses GitHub release JSON, picks platform asset, and caches result', () async {
+    test('parses GitHub release JSON, picks platform asset, and caches result',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
 
@@ -149,14 +246,14 @@ void main() {
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({
-              'tag_name': 'v1.2.0',
-              'name': 'الإصدار 1.2.0',
+              'tag_name': 'v2.1.0',
+              'name': 'الإصدار 2.1.0',
               'body': '- إضافة نظام التحديثات التلقائي\n- تحسين المصحف',
-              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v1.2.0',
-              'published_at': '2026-12-01T10:00:00Z',
+              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v2.1.0',
+              'published_at': '2026-12-02T10:00:00Z',
               'assets': [
                 {
-                  'name': 'sakeenah_1.2.0_amd64.deb',
+                  'name': 'sakeenah_2.1.0_amd64.deb',
                   'browser_download_url': 'https://example.com/sakeenah.deb',
                   'size': 25 * 1024 * 1024,
                 },
@@ -166,7 +263,7 @@ void main() {
                   'size': 24 * 1024 * 1024,
                 },
                 {
-                  'name': 'sakeenah-windows-setup.exe',
+                  'name': 'sakeenah-2.1.0-windows-setup.exe',
                   'browser_download_url': 'https://example.com/sakeenah.exe',
                   'size': 20 * 1024 * 1024,
                 },
@@ -188,20 +285,22 @@ void main() {
         );
       });
 
-      final result = await UpdateService.checkForUpdates(force: true, client: mockClient);
+      final result =
+          await UpdateService.checkForUpdates(force: true, client: mockClient);
       expect(result.status, UpdateCheckStatus.updateAvailable);
-      expect(result.updateInfo?.version, '1.2.0');
+      expect(result.updateInfo?.version, '2.1.0');
       expect(result.updateInfo?.assets.length, 5);
       expect(PlatformUpdater.pickBestAsset(result.updateInfo!.assets), isNotNull);
 
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isTrue);
-      await storage.setSkippedUpdateVersion('1.2.0');
+      await storage.setSkippedUpdateVersion('2.1.0');
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isFalse);
     });
   });
 
   group('SystemNotificationService', () {
-    test('schedules periodic Athkar and deduplicates daily prayer notifications', () async {
+    test('schedules periodic Athkar and deduplicates daily prayer notifications',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
       await storage.setSystemNotificationsEnabled(true);
@@ -217,15 +316,32 @@ void main() {
 
       final t0 = DateTime(2026, 12, 2, 11, 44, 0);
       final prayers = [
-        PrayerTimeItem(nameArabic: 'الفَجْر', nameEnglish: 'Fajr', time: DateTime(2026, 12, 2, 5, 2)),
-        PrayerTimeItem(nameArabic: 'الشُّرُوق', nameEnglish: 'Sunrise', time: DateTime(2026, 12, 2, 6, 34)),
-        PrayerTimeItem(nameArabic: 'الظُّهْر', nameEnglish: 'Dhuhr', time: DateTime(2026, 12, 2, 11, 44)),
-        PrayerTimeItem(nameArabic: 'العَصْر', nameEnglish: 'Asr', time: DateTime(2026, 12, 2, 14, 36)),
-        PrayerTimeItem(nameArabic: 'المَغْرِب', nameEnglish: 'Maghrib', time: DateTime(2026, 12, 2, 16, 55)),
-        PrayerTimeItem(nameArabic: 'العِشَاء', nameEnglish: 'Isha', time: DateTime(2026, 12, 2, 18, 17)),
+        PrayerTimeItem(
+            nameArabic: 'الفَجْر',
+            nameEnglish: 'Fajr',
+            time: DateTime(2026, 12, 2, 5, 2)),
+        PrayerTimeItem(
+            nameArabic: 'الشُّرُوق',
+            nameEnglish: 'Sunrise',
+            time: DateTime(2026, 12, 2, 6, 34)),
+        PrayerTimeItem(
+            nameArabic: 'الظُّهْر',
+            nameEnglish: 'Dhuhr',
+            time: DateTime(2026, 12, 2, 11, 44)),
+        PrayerTimeItem(
+            nameArabic: 'العَصْر',
+            nameEnglish: 'Asr',
+            time: DateTime(2026, 12, 2, 14, 36)),
+        PrayerTimeItem(
+            nameArabic: 'المَغْرِب',
+            nameEnglish: 'Maghrib',
+            time: DateTime(2026, 12, 2, 16, 55)),
+        PrayerTimeItem(
+            nameArabic: 'العِشَاء',
+            nameEnglish: 'Isha',
+            time: DateTime(2026, 12, 2, 18, 17)),
       ];
 
-      // First check sets baseline for periodic dhikr and notifies Dhuhr entry
       await SystemNotificationService.instance.checkAndDispatchDueNotifications(
         nowOverride: t0,
         dispatcher: fakeDispatcher,
@@ -234,7 +350,6 @@ void main() {
       expect(sent.length, 1);
       expect(sent.first['title'], contains('الظُّهْر'));
 
-      // Re-checking 30 seconds later should NOT duplicate Dhuhr
       await SystemNotificationService.instance.checkAndDispatchDueNotifications(
         nowOverride: t0.add(const Duration(seconds: 30)),
         dispatcher: fakeDispatcher,
@@ -242,7 +357,6 @@ void main() {
       );
       expect(sent.length, 1);
 
-      // 16 minutes later should trigger one periodic Athkar notification
       await SystemNotificationService.instance.checkAndDispatchDueNotifications(
         nowOverride: t0.add(const Duration(minutes: 16)),
         dispatcher: fakeDispatcher,

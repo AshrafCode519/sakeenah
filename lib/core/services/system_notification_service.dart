@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../data/athkar_data.dart';
 import '../../data/locations_data.dart';
 import '../utils/arabic_numbers.dart';
+import 'audio_service.dart';
 import 'platform_notifier.dart';
 import 'prayer_times_service.dart';
 import 'storage_service.dart';
@@ -34,10 +35,58 @@ class SystemNotificationService {
   /// Attaches a lifecycle owner (e.g. HomeScreen) and starts the periodic scheduler.
   void attach() {
     _activeSubscribers++;
+    syncDesktopTrayBehavior();
+    scheduleUpcomingPrayerAlarms();
     _schedulerTimer ??= Timer.periodic(
       const Duration(seconds: 30),
       (_) => checkAndDispatchDueNotifications(),
     );
+  }
+
+  Future<void> syncDesktopTrayBehavior() async {
+    if (kIsWeb) return;
+    try {
+      final storage = await StorageService.getInstance();
+      await PlatformNotifier.setTrayBehavior(
+        minimizeToTray: storage.minimizeToTrayOnClose,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> scheduleUpcomingPrayerAlarms() async {
+    if (kIsWeb) return;
+    try {
+      final storage = await StorageService.getInstance();
+      if (!storage.systemNotificationsEnabled ||
+          !storage.prayerNotificationsEnabled) {
+        return;
+      }
+      final baseLoc = storage.getCustomLocation() ??
+          LocationsData.getLocation(
+            storage.selectedCountry,
+            storage.selectedCity,
+            storage.selectedGovernorate,
+          );
+      final loc = PrayerTimesService.applyMethodOverride(
+        baseLoc,
+        storage.prayerCalculationMethodOverride,
+      );
+      final prayers = await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
+      final now = DateTime.now();
+      for (int i = 0; i < prayers.length; i++) {
+        final p = prayers[i];
+        if (p.nameEnglish == 'Sunrise') continue;
+        if (p.time.isAfter(now)) {
+          final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
+          await PlatformNotifier.scheduleNotification(
+            id: 400 + i,
+            title: 'حان الآن موعد أذان ${p.nameArabic}',
+            body: '${loc.shortDisplayName} • $timeStr',
+            scheduledTime: p.time,
+          );
+        }
+      }
+    } catch (_) {}
   }
 
   /// Detaches a lifecycle owner and cancels the timer when no owners remain.
@@ -130,10 +179,15 @@ class SystemNotificationService {
 
       // 2. Prayer entry notifications (Fajr, Dhuhr, Asr, Maghrib, Isha)
       if (storage.prayerNotificationsEnabled) {
-        final loc = LocationsData.getLocation(
-          storage.selectedCountry,
-          storage.selectedCity,
-          storage.selectedGovernorate,
+        final baseLoc = storage.getCustomLocation() ??
+            LocationsData.getLocation(
+              storage.selectedCountry,
+              storage.selectedCity,
+              storage.selectedGovernorate,
+            );
+        final loc = PrayerTimesService.applyMethodOverride(
+          baseLoc,
+          storage.prayerCalculationMethodOverride,
         );
         final prayers = prayersOverride ??
             await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
@@ -154,6 +208,9 @@ class SystemNotificationService {
               id: 300 + i,
               dispatcher: dispatcher,
             );
+            if (storage.athanSoundEnabled && dispatcher == null) {
+              await QuranAudioService().playPrayerAlertSound();
+            }
           }
         }
       }

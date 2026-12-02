@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../../core/services/prayer_times_service.dart';
+import '../../../core/services/storage_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/islamic_patterns.dart';
 import '../../../core/utils/arabic_numbers.dart';
 import '../../../data/locations_data.dart';
 import '../../../models/location_model.dart';
-import '../../../core/services/storage_service.dart';
 
 class CountryCityPickerDialog extends StatefulWidget {
   final LocationModel currentLocation;
@@ -24,11 +25,41 @@ class CountryCityPickerDialog extends StatefulWidget {
 class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
   late String _selectedCountry;
   String _searchQuery = '';
+  bool _isDetectingLocation = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedCountry = widget.currentLocation.country;
+    _selectedCountry = LocationsData.availableCountries.contains(widget.currentLocation.country)
+        ? widget.currentLocation.country
+        : LocationsData.availableCountries.first;
+  }
+
+  Future<void> _detectCurrentLocation() async {
+    if (_isDetectingLocation) return;
+    setState(() => _isDetectingLocation = true);
+    final detected = await PrayerTimesService.detectLocationFromNetwork();
+    if (!mounted) return;
+    setState(() => _isDetectingLocation = false);
+
+    if (detected == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تعذّر تحديد الموقع تلقائياً، يمكنك اختيار المدينة يدوياً',
+            style: AppTypography.cairo(),
+          ),
+          backgroundColor: AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final storage = await StorageService.getInstance();
+    await storage.saveCustomLocation(detected);
+    widget.onLocationSelected(detected);
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -74,7 +105,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                     const SizedBox(width: 10),
                     Text(
                       'تحديد المحافظة والمدينة للمواقيت',
-                      style: GoogleFonts.cairo(
+                      style: AppTypography.cairo(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -90,12 +121,36 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
             ),
             const SizedBox(height: 10),
 
+            OutlinedButton.icon(
+              onPressed: _isDetectingLocation ? null : _detectCurrentLocation,
+              icon: _isDetectingLocation
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.my_location_rounded, size: 18),
+              label: Text(
+                _isDetectingLocation
+                    ? 'جاري تحديد موقعك التلقائي...'
+                    : 'تحديد موقعي تلقائياً عبر الشبكة',
+                style: AppTypography.cairo(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
+                side: BorderSide(color: AppColors.gold.withValues(alpha: 0.45)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
+            const SizedBox(height: 10),
+
             // Search Bar
             TextField(
               onChanged: (val) => setState(() => _searchQuery = val.trim()),
               decoration: InputDecoration(
                 hintText: 'ابحث باسم المحافظة أو المدينة (مثال: الدقهلية، المنصورة، طنطا)...',
-                hintStyle: GoogleFonts.cairo(fontSize: 12.5, color: AppColors.textMuted),
+                hintStyle: AppTypography.cairo(fontSize: 12.5, color: AppColors.textMuted),
                 prefixIcon: const Icon(Icons.search_rounded, color: AppColors.gold, size: 20),
                 filled: true,
                 fillColor: isDark ? AppColors.darkCard : AppColors.parchment,
@@ -125,7 +180,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                   return ChoiceChip(
                     label: Text(
                       country,
-                      style: GoogleFonts.cairo(
+                      style: AppTypography.cairo(
                         fontSize: 12,
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                         color: isSelected ? Colors.white : (isDark ? Colors.white70 : AppColors.textDark),
@@ -161,7 +216,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                     Expanded(
                       child: Text(
                         'تشمل جميع محافظات مصر الـ 27 بالتوقيت الدقيق لهيئة المساحة المصرية',
-                        style: GoogleFonts.cairo(
+                        style: AppTypography.cairo(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: isDark ? AppColors.goldLight : AppColors.goldDark,
@@ -181,7 +236,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                         padding: const EdgeInsets.all(20),
                         child: Text(
                           'لا توجد محافظة أو مدينة مطابقة لبحثك',
-                          style: GoogleFonts.cairo(color: AppColors.textMuted),
+                          style: AppTypography.cairo(color: AppColors.textMuted),
                         ),
                       ),
                     )
@@ -215,7 +270,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                           ),
                           title: Text(
                             isSearching ? loc.displayName : loc.shortDisplayName,
-                            style: GoogleFonts.cairo(
+                            style: AppTypography.cairo(
                               fontSize: 14.5,
                               fontWeight: isCurrent ? FontWeight.bold : FontWeight.w600,
                               color: isCurrent ? AppColors.primaryAccent : (isDark ? Colors.white : AppColors.textDark),
@@ -223,7 +278,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                           ),
                           subtitle: Text(
                             '${loc.methodName} • خط عرض ${loc.latitude.toStringAsFixed(2)}°',
-                            style: GoogleFonts.cairo(fontSize: 11, color: AppColors.textMuted),
+                            style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),
                           ),
                           trailing: isCurrent
                               ? Container(
@@ -235,7 +290,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                                   ),
                                   child: Text(
                                     'المحددة حالياً',
-                                    style: GoogleFonts.cairo(
+                                    style: AppTypography.cairo(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.success,
@@ -245,6 +300,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                               : const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
                           onTap: () async {
                             final storage = await StorageService.getInstance();
+                            await storage.saveCustomLocation(null);
                             await storage.setPrayerLocation(loc.country, loc.city, loc.governorate);
                             widget.onLocationSelected(loc);
                             if (context.mounted) Navigator.pop(context);

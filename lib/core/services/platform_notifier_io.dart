@@ -72,6 +72,48 @@ class PlatformNotifier {
     return false;
   }
 
+  static Future<bool> setTrayBehavior({required bool minimizeToTray}) async {
+    if (!Platform.isWindows) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('setTrayBehavior', {
+        'minimizeToTray': minimizeToTray,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> scheduleNotification({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime scheduledTime,
+  }) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('scheduleNotification', {
+        'id': id,
+        'title': title,
+        'body': body,
+        'triggerAtMs': scheduledTime.millisecondsSinceEpoch,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> exitApp() async {
+    if (!Platform.isWindows) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('exitApp');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> _showWindowsPowerShellToast(
     String title,
     String body,

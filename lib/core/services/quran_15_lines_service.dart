@@ -4,6 +4,25 @@ import '../../models/ayah_model.dart';
 import '../../models/surah_model.dart';
 import '../../data/quran_data.dart';
 import '../utils/arabic_numbers.dart';
+import 'storage_service.dart';
+
+class QuranSearchResult {
+  final SurahModel surah;
+  final int ayahNumberInSurah;
+  final int globalAyahNumber;
+  final int pageNumber;
+  final int juz;
+  final String text;
+
+  const QuranSearchResult({
+    required this.surah,
+    required this.ayahNumberInSurah,
+    required this.globalAyahNumber,
+    required this.pageNumber,
+    required this.juz,
+    required this.text,
+  });
+}
 
 enum MushafLineType {
   text,
@@ -50,6 +69,7 @@ class Quran15LinesService {
   static Quran15LinesService? _instance;
   static List<List<String>>? _cachedPages;
   static final Map<int, String> _fullAyahTexts = {};
+  static final Map<int, String> _normalizedAyahTexts = {};
   static final Map<int, int> _ayahPageMap = {};
   static final Map<int, String> _tafseerCache = {};
 
@@ -103,8 +123,36 @@ class Quran15LinesService {
     return p < mid ? (juz * 2 - 1) : (juz * 2);
   }
 
+  static int getHizbStartPage(int hizb) {
+    final h = hizb.clamp(1, 60);
+    final juz = ((h - 1) ~/ 2) + 1;
+    final start = juzStartPages[juz - 1];
+    if (h.isOdd) return start;
+    final nextStart = juz < 30 ? juzStartPages[juz] : 605;
+    return (start + nextStart) ~/ 2;
+  }
+
+  /// Resolves a global ayah number (1..6236) back to its (surah, ayahInSurah).
+  static ({int surahNumber, int ayahNumberInSurah}) getSurahAndAyahFromGlobal(
+    int globalAyahNumber,
+  ) {
+    final clamped = globalAyahNumber.clamp(1, 6236);
+    for (int i = 0; i < 114; i++) {
+      final start = _cumulativeAyahs[i] + 1;
+      final end = _cumulativeAyahs[i + 1];
+      if (clamped >= start && clamped <= end) {
+        return (
+          surahNumber: i + 1,
+          ayahNumberInSurah: clamped - start + 1,
+        );
+      }
+    }
+    return (surahNumber: 1, ayahNumberInSurah: 1);
+  }
+
   Future<void> init() async {
     if (_cachedPages != null && _cachedPages!.length == 604 && _fullAyahTexts.isNotEmpty) {
+      await _preloadPersistedTafseer();
       return;
     }
     try {
@@ -115,6 +163,15 @@ class Quran15LinesService {
     } catch (_) {
       // Handled gracefully by callers checking empty lines
     }
+    await _preloadPersistedTafseer();
+  }
+
+  Future<void> _preloadPersistedTafseer() async {
+    try {
+      final storage = await StorageService.getInstance();
+      final persisted = storage.loadPersistedTafseerMap();
+      _tafseerCache.addAll(persisted);
+    } catch (_) {}
   }
 
   void _indexAllAyahs() {
@@ -137,7 +194,9 @@ class Quran15LinesService {
           if (numRegex.hasMatch(token)) {
             final verseNum = ArabicUtils.fromArabicDigits(token);
             final globalNum = getGlobalAyahNumber(curSurahNum, verseNum);
-            _fullAyahTexts[globalNum] = currentWords.join(' ');
+            final ayahText = currentWords.join(' ');
+            _fullAyahTexts[globalNum] = ayahText;
+            _normalizedAyahTexts[globalNum] = ArabicUtils.normalizeArabic(ayahText);
             _ayahPageMap[globalNum] = pageNum;
             currentWords.clear();
 
@@ -155,11 +214,117 @@ class Quran15LinesService {
     }
   }
 
-  /// Stores fetched tafseer text keyed by global ayah number (1..6236).
+  /// Stores fetched tafseer text keyed by global ayah number (1..6236) and persists it offline.
   static void cacheTafseer(int globalAyahNumber, String tafseer) {
-    if (tafseer.trim().isNotEmpty) {
-      _tafseerCache[globalAyahNumber] = tafseer.trim();
+    final cleaned = tafseer.trim();
+    if (cleaned.isEmpty) return;
+    _tafseerCache[globalAyahNumber] = cleaned;
+    StorageService.getInstance()
+        .then((s) => s.savePersistedTafseerBatch({globalAyahNumber: cleaned}))
+        .catchError((_) {});
+  }
+
+  /// Stores and persists a batch of tafseer entries offline in one write.
+  static Future<void> cacheTafseerBatch(Map<int, String> entries) async {
+    final cleaned = <int, String>{};
+    entries.forEach((k, v) {
+      final t = v.trim();
+      if (t.isNotEmpty) {
+        _tafseerCache[k] = t;
+        cleaned[k] = t;
+      }
+    });
+    if (cleaned.isEmpty) return;
+    try {
+      final storage = await StorageService.getInstance();
+      await storage.savePersistedTafseerBatch(cleaned);
+    } catch (_) {}
+  }
+
+  int getPageForGlobalAyah(int globalAyahNumber) {
+    final indexed = _ayahPageMap[globalAyahNumber];
+    if (indexed != null) return indexed;
+    final ref = getSurahAndAyahFromGlobal(globalAyahNumber);
+    return getPageForAyah(ref.surahNumber, ref.ayahNumberInSurah);
+  }
+
+  int getPageForAyah(int surahNumber, int ayahNumberInSurah) {
+    final global = getGlobalAyahNumber(surahNumber, ayahNumberInSurah);
+    final indexed = _ayahPageMap[global];
+    if (indexed != null) return indexed;
+
+    int bestPage = 1;
+    for (int p = 0; p < pageStarts.length; p++) {
+      final s = pageStarts[p];
+      if (s[0] < surahNumber || (s[0] == surahNumber && s[1] <= ayahNumberInSurah)) {
+        bestPage = p + 1;
+      } else {
+        break;
+      }
     }
+    return bestPage;
+  }
+
+  /// Searches across all 6,236 ayahs offline without diacritics sensitivity.
+  List<QuranSearchResult> searchAyahs(String query, {int limit = 80}) {
+    final normalizedQuery = ArabicUtils.normalizeArabic(query);
+    if (normalizedQuery.length < 2) return const [];
+
+    final tokens = normalizedQuery
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return const [];
+
+    final results = <QuranSearchResult>[];
+    for (int globalNum = 1; globalNum <= 6236; globalNum++) {
+      final normalizedText = _normalizedAyahTexts[globalNum];
+      if (normalizedText == null || normalizedText.isEmpty) continue;
+
+      bool allMatch = true;
+      for (final token in tokens) {
+        if (!normalizedText.contains(token)) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (!allMatch) continue;
+
+      final ref = getSurahAndAyahFromGlobal(globalNum);
+      final surah = QuranData.allSurahs[(ref.surahNumber - 1).clamp(0, 113)];
+      final page = _ayahPageMap[globalNum] ?? getPageForAyah(ref.surahNumber, ref.ayahNumberInSurah);
+      results.add(QuranSearchResult(
+        surah: surah,
+        ayahNumberInSurah: ref.ayahNumberInSurah,
+        globalAyahNumber: globalNum,
+        pageNumber: page,
+        juz: getJuzForPage(page),
+        text: _fullAyahTexts[globalNum] ?? '',
+      ));
+
+      if (results.length >= limit) break;
+    }
+    return results;
+  }
+
+  /// Returns ordered distinct ayahs appearing on a specific Mushaf page.
+  List<AyahModel> getAyahsOnPage(int pageNumber) {
+    final lines = parsePage(pageNumber);
+    final seen = <int>{};
+    final list = <AyahModel>[];
+    for (final line in lines) {
+      if (line.type != MushafLineType.text) continue;
+      for (final seg in line.segments) {
+        if (seg.globalAyahNumber > 0 && seen.add(seg.globalAyahNumber)) {
+          list.add(buildAyahModel(
+            surahNumber: seg.surahNumber,
+            ayahNumberInSurah: seg.ayahNumberInSurah,
+            pageNumber: pageNumber,
+          ));
+        }
+      }
+    }
+    return list;
   }
 
   /// Returns full text for a specific ayah from built-in data or the 15-line dataset.

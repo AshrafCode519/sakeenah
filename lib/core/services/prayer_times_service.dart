@@ -31,8 +31,198 @@ class PrayerTimeItem {
   }
 }
 
+class CalculationMethodOption {
+  final int methodId;
+  final String nameArabic;
+  final double fajrAngle;
+  final double ishaAngle;
+  final bool ishaInterval90;
+
+  const CalculationMethodOption({
+    required this.methodId,
+    required this.nameArabic,
+    required this.fajrAngle,
+    required this.ishaAngle,
+    this.ishaInterval90 = false,
+  });
+}
+
+class NightThirdsInfo {
+  final DateTime midnight;
+  final DateTime lastThirdStart;
+  final Duration nightDuration;
+
+  const NightThirdsInfo({
+    required this.midnight,
+    required this.lastThirdStart,
+    required this.nightDuration,
+  });
+}
+
 class PrayerTimesService {
   static final Map<String, List<PrayerTimeItem>> _cache = {};
+
+  static const List<CalculationMethodOption> availableCalculationMethods = [
+    CalculationMethodOption(
+      methodId: 0,
+      nameArabic: 'تلقائي حسب الدولة والمدينة',
+      fajrAngle: 18.0,
+      ishaAngle: 17.5,
+    ),
+    CalculationMethodOption(
+      methodId: 5,
+      nameArabic: 'الهيئة المصرية العامة للمساحة',
+      fajrAngle: 19.5,
+      ishaAngle: 17.5,
+    ),
+    CalculationMethodOption(
+      methodId: 4,
+      nameArabic: 'أم القرى - مكة المكرمة',
+      fajrAngle: 18.5,
+      ishaAngle: 18.5,
+      ishaInterval90: true,
+    ),
+    CalculationMethodOption(
+      methodId: 3,
+      nameArabic: 'رابطة العالم الإسلامي',
+      fajrAngle: 18.0,
+      ishaAngle: 17.0,
+    ),
+    CalculationMethodOption(
+      methodId: 2,
+      nameArabic: 'الجمعية الإسلامية بأمريكا الشمالية (ISNA)',
+      fajrAngle: 15.0,
+      ishaAngle: 15.0,
+    ),
+    CalculationMethodOption(
+      methodId: 1,
+      nameArabic: 'جامعة العلوم الإسلامية - كراتشي',
+      fajrAngle: 18.0,
+      ishaAngle: 18.0,
+    ),
+    CalculationMethodOption(
+      methodId: 9,
+      nameArabic: 'وزارة الأوقاف - الكويت',
+      fajrAngle: 18.0,
+      ishaAngle: 17.5,
+    ),
+    CalculationMethodOption(
+      methodId: 10,
+      nameArabic: 'قطر',
+      fajrAngle: 18.0,
+      ishaAngle: 18.0,
+      ishaInterval90: true,
+    ),
+    CalculationMethodOption(
+      methodId: 23,
+      nameArabic: 'وزارة الأوقاف - الأردن',
+      fajrAngle: 18.0,
+      ishaAngle: 18.0,
+    ),
+  ];
+
+  static LocationModel applyMethodOverride(
+    LocationModel base,
+    int overrideMethodId,
+  ) {
+    if (overrideMethodId <= 0) return base;
+    for (final opt in availableCalculationMethods) {
+      if (opt.methodId == overrideMethodId) {
+        return LocationModel(
+          country: base.country,
+          city: base.city,
+          governorate: base.governorate,
+          latitude: base.latitude,
+          longitude: base.longitude,
+          utcOffset: base.utcOffset,
+          methodName: opt.nameArabic,
+          methodId: opt.methodId,
+          fajrAngle: opt.fajrAngle,
+          ishaAngle: opt.ishaAngle,
+          ishaInterval90: opt.ishaInterval90,
+        );
+      }
+    }
+    return base;
+  }
+
+  /// Calculates Islamic Midnight and start of the Last Third of the Night (Qiyam).
+  static NightThirdsInfo? computeNightThirds(List<PrayerTimeItem> prayers) {
+    if (prayers.isEmpty) return null;
+    DateTime? maghrib;
+    DateTime? fajr;
+    for (final p in prayers) {
+      if (p.nameEnglish == 'Maghrib') maghrib = p.time;
+      if (p.nameEnglish == 'Fajr') fajr = p.time;
+    }
+    if (maghrib == null || fajr == null) return null;
+    var nextFajr = fajr;
+    if (!nextFajr.isAfter(maghrib)) {
+      nextFajr = nextFajr.add(const Duration(days: 1));
+    }
+    final nightDuration = nextFajr.difference(maghrib);
+    final midnight = maghrib.add(Duration(seconds: nightDuration.inSeconds ~/ 2));
+    final lastThirdStart =
+        maghrib.add(Duration(seconds: (nightDuration.inSeconds * 2) ~/ 3));
+    return NightThirdsInfo(
+      midnight: midnight,
+      lastThirdStart: lastThirdStart,
+      nightDuration: nightDuration,
+    );
+  }
+
+  /// Auto-detects current approximate city & coordinates via HTTPS IP geolocation.
+  static Future<LocationModel?> detectLocationFromNetwork({
+    http.Client? client,
+  }) async {
+    final httpClient = client ?? http.Client();
+    final shouldClose = client == null;
+    try {
+      final resp = await httpClient
+          .get(
+            Uri.parse('https://ipapi.co/json/'),
+            headers: const {'User-Agent': 'Sakeenah-App'},
+          )
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200) return null;
+
+      final data =
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      final lat = (data['latitude'] as num?)?.toDouble();
+      final lon = (data['longitude'] as num?)?.toDouble();
+      if (lat == null || lon == null) return null;
+
+      final city = (data['city'] as String? ?? 'موقعي الحالي').trim();
+      final country = (data['country_name'] as String? ?? 'تحديد تلقائي').trim();
+      final utcRaw = (data['utc_offset'] as String? ?? '').trim();
+      double utcHours = DateTime.now().timeZoneOffset.inMinutes / 60.0;
+      if (utcRaw.length >= 5 &&
+          (utcRaw.startsWith('+') || utcRaw.startsWith('-'))) {
+        final sign = utcRaw.startsWith('-') ? -1 : 1;
+        final h = int.tryParse(utcRaw.substring(1, 3));
+        final m = int.tryParse(utcRaw.substring(3, 5));
+        if (h != null && m != null) {
+          utcHours = sign * (h + m / 60.0);
+        }
+      }
+
+      return LocationModel(
+        country: country,
+        city: city.isEmpty ? 'موقعي الحالي' : city,
+        latitude: lat,
+        longitude: lon,
+        utcOffset: utcHours,
+        methodName: 'رابطة العالم الإسلامي (تحديد تلقائي)',
+        methodId: 3,
+        fajrAngle: 18.0,
+        ishaAngle: 17.0,
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      if (shouldClose) httpClient.close();
+    }
+  }
 
   /// Effective UTC offset accounting for standard time & DST in Egypt/Palestine.
   static double getEffectiveUtcOffset(LocationModel loc, DateTime date) {
@@ -139,7 +329,7 @@ class PrayerTimesService {
   static Future<List<PrayerTimeItem>> fetchPrayerTimesWithFallback(LocationModel loc) async {
     final now = DateTime.now();
     final dateStr = DateFormat('yyyy-MM-dd', 'en').format(now);
-    final cacheKey = '${loc.country}_${loc.governorate ?? ''}_${loc.city}_${loc.latitude}_${loc.longitude}_$dateStr';
+    final cacheKey = '${loc.country}_${loc.governorate ?? ''}_${loc.city}_${loc.methodId}_${loc.latitude.toStringAsFixed(3)}_${loc.longitude.toStringAsFixed(3)}_$dateStr';
 
     if (_cache.containsKey(cacheKey)) {
       final updated = markNextPrayer(_cache[cacheKey]!, referenceTime: now);

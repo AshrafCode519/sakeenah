@@ -1,6 +1,7 @@
 package com.sakeenah.sakeenah
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -55,6 +56,17 @@ class MainActivity : FlutterActivity() {
                         val id = call.argument<Int>("id") ?: 100
                         result.success(showSystemNotification(title, body, id))
                     }
+                    "scheduleNotification" -> {
+                        val title = call.argument<String>("title") ?: "سَكِينة"
+                        val body = call.argument<String>("body") ?: ""
+                        val id = call.argument<Int>("id") ?: 300
+                        val triggerAtMs = call.argument<Number>("triggerAtMs")?.toLong() ?: 0L
+                        result.success(scheduleBackgroundAlarm(title, body, id, triggerAtMs))
+                    }
+                    "cancelScheduledNotification" -> {
+                        val id = call.argument<Int>("id") ?: 300
+                        result.success(cancelScheduledAlarm(id))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -83,7 +95,7 @@ class MainActivity : FlutterActivity() {
             val channel = NotificationChannel(
                 notificationChannelId,
                 "إشعارات سَكِينة والأذكار والمواقيت",
-                NotificationManager.IMPORTANCE_DEFAULT
+                NotificationManager.IMPORTANCE_HIGH
             )
             channel.description = "تنبيهات الأذكار الدورية ومواقيت الصلاة"
             manager.createNotificationChannel(channel)
@@ -120,6 +132,52 @@ class MainActivity : FlutterActivity() {
         }
 
         manager.notify(id, builder.build())
+        return true
+    }
+
+    private fun scheduleBackgroundAlarm(
+        title: String,
+        body: String,
+        id: Int,
+        triggerAtMs: Long
+    ): Boolean {
+        if (triggerAtMs <= System.currentTimeMillis()) return false
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+
+        val intent = Intent(this, NotificationAlarmReceiver::class.java).apply {
+            putExtra("title", title)
+            putExtra("body", body)
+            putExtra("id", id)
+        }
+
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getBroadcast(this, id, intent, flags)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
+        } else {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
+        }
+        return true
+    }
+
+    private fun cancelScheduledAlarm(id: Int): Boolean {
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val intent = Intent(this, NotificationAlarmReceiver::class.java)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_NO_CREATE
+        }
+        val existing = PendingIntent.getBroadcast(this, id, intent, flags)
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
         return true
     }
 }

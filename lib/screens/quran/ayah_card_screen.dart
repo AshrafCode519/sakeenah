@@ -1,11 +1,15 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../core/services/card_exporter.dart';
+import '../../core/services/update_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/theme/islamic_patterns.dart';
+import '../../core/utils/arabic_numbers.dart';
 import '../../models/ayah_model.dart';
 import '../../models/surah_model.dart';
-import '../../core/utils/arabic_numbers.dart';
 
 class AyahCardScreen extends StatefulWidget {
   final AyahModel ayah;
@@ -22,8 +26,11 @@ class AyahCardScreen extends StatefulWidget {
 }
 
 class _AyahCardScreenState extends State<AyahCardScreen> {
+  final GlobalKey _cardBoundaryKey = GlobalKey();
   int _selectedThemeIndex = 0;
   bool _includeTafseer = true;
+  bool _isExportingImage = false;
+  String? _lastSavedPath;
 
   final List<Map<String, dynamic>> _cardThemes = [
     {
@@ -75,8 +82,11 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
   void _copyCardText() {
     final buffer = StringBuffer();
     buffer.writeln('﴿ ${widget.ayah.text} ﴾');
-    buffer.writeln('[سورة ${widget.surah.name} : آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}]');
-    if (_includeTafseer && widget.ayah.tafseer != null && widget.ayah.tafseer!.isNotEmpty) {
+    buffer.writeln(
+        '[سورة ${widget.surah.name} : آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}]');
+    if (_includeTafseer &&
+        widget.ayah.tafseer != null &&
+        widget.ayah.tafseer!.isNotEmpty) {
       buffer.writeln();
       buffer.writeln('التفسير:');
       buffer.writeln(widget.ayah.tafseer);
@@ -87,11 +97,66 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
     Clipboard.setData(ClipboardData(text: buffer.toString()));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('تم نسخ نص البطاقة بنجاح!', style: GoogleFonts.cairo()),
+        content: Text('تم نسخ نص البطاقة بنجاح!', style: AppTypography.cairo()),
         backgroundColor: AppColors.primary,
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  Future<void> _exportCardAsPng() async {
+    if (_isExportingImage) return;
+    setState(() => _isExportingImage = true);
+
+    try {
+      final boundary = _cardBoundaryKey.currentContext?.findRenderObject()
+          as RenderRepaintBoundary?;
+      if (boundary == null) {
+        setState(() => _isExportingImage = false);
+        return;
+      }
+
+      final image = await boundary.toImage(pixelRatio: 3.0);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) {
+        if (mounted) setState(() => _isExportingImage = false);
+        return;
+      }
+
+      final bytes = byteData.buffer.asUint8List();
+      final fileName =
+          'sakeenah_surah_${widget.surah.number}_ayah_${widget.ayah.numberInSurah}.png';
+      final savedPath = await CardExporter.savePngCard(bytes, fileName);
+
+      if (!mounted) return;
+      setState(() {
+        _isExportingImage = false;
+        _lastSavedPath = savedPath;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            savedPath != null
+                ? 'تم حفظ البطاقة بدقة عالية في:\n$savedPath'
+                : 'تعذّر حفظ ملف الصورة على هذه المنصة، يمكنك استخدام نسخ النص',
+            style: AppTypography.cairo(fontSize: 12.5),
+          ),
+          backgroundColor:
+              savedPath != null ? AppColors.success : AppColors.warning,
+          behavior: SnackBarBehavior.floating,
+          action: savedPath != null
+              ? SnackBarAction(
+                  label: 'فتح المجلد',
+                  textColor: Colors.white,
+                  onPressed: () => UpdateService.openContainingFolder(savedPath),
+                )
+              : null,
+        ),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _isExportingImage = false);
+    }
   }
 
   @override
@@ -103,210 +168,293 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('صانع بطاقات الآيات', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+        title: Text(
+          'صانع بطاقات الآيات',
+          style: AppTypography.cairo(fontWeight: FontWeight.bold),
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.share_rounded, color: AppColors.goldLight),
-            tooltip: 'نسخ ومشاركة',
+            icon: const Icon(Icons.copy_rounded, color: AppColors.goldLight),
+            tooltip: 'نسخ النص',
             onPressed: _copyCardText,
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            // Preview Card with Islamic Ornaments
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-              decoration: BoxDecoration(
-                gradient: bgGradient,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: accentColor.withValues(alpha: 0.5), width: 1.5),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Stack(
-                children: [
-                  // Corner Islamic 8-Pointed Star
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CustomPaint(
-                        painter: IslamicStarPainter(color: accentColor, strokeWidth: 1.2),
-                      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                RepaintBoundary(
+                  key: _cardBoundaryKey,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 32,
                     ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CustomPaint(
-                        painter: IslamicStarPainter(color: accentColor, strokeWidth: 1.2),
+                    decoration: BoxDecoration(
+                      gradient: bgGradient,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: accentColor.withValues(alpha: 0.5),
+                        width: 1.5,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.25),
+                          blurRadius: 20,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
                     ),
-                  ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Header: Surah & Ayah info
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: accentColor.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: accentColor.withValues(alpha: 0.3)),
-                            ),
-                            child: Text(
-                              'سورة ${widget.surah.name} • آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}',
-                              style: GoogleFonts.cairo(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CustomPaint(
+                              painter: IslamicStarPainter(
                                 color: accentColor,
+                                strokeWidth: 1.2,
                               ),
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      // Verse Text with tashkeel
-                      Text(
-                        '﴿ ${widget.ayah.text} ﴾',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.amiri(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: textColor,
-                          height: 2.0,
                         ),
-                      ),
-                      const SizedBox(height: 18),
-                      // Tafseer if checked
-                      if (_includeTafseer && widget.ayah.tafseer != null && widget.ayah.tafseer!.isNotEmpty) ...[
-                        Divider(color: accentColor.withValues(alpha: 0.25), height: 28),
-                        Text(
-                          widget.ayah.tafseer!,
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.cairo(
-                            fontSize: 13,
-                            color: textColor.withValues(alpha: 0.85),
-                            height: 1.6,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 24),
-                      // Watermark / Brand
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.spa_rounded, size: 14, color: accentColor),
-                          const SizedBox(width: 6),
-                          Text(
-                            'تطبيق سَكينة للقرآن الكريم',
-                            style: GoogleFonts.cairo(
-                              fontSize: 11,
-                              color: accentColor.withValues(alpha: 0.8),
-                              fontWeight: FontWeight.w600,
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CustomPaint(
+                              painter: IslamicStarPainter(
+                                color: accentColor,
+                                strokeWidth: 1.2,
+                              ),
                             ),
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: accentColor.withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: accentColor.withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'سورة ${widget.surah.name} • آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}',
+                                    style: AppTypography.cairo(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: accentColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 24),
+                            Text(
+                              '﴿ ${widget.ayah.text} ﴾',
+                              textAlign: TextAlign.center,
+                              style: AppTypography.quran(
+                                fontSize: 23,
+                                fontWeight: FontWeight.bold,
+                                color: textColor,
+                                height: 2.0,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            if (_includeTafseer &&
+                                widget.ayah.tafseer != null &&
+                                widget.ayah.tafseer!.isNotEmpty) ...[
+                              Divider(
+                                color: accentColor.withValues(alpha: 0.25),
+                                height: 28,
+                              ),
+                              Text(
+                                widget.ayah.tafseer!,
+                                textAlign: TextAlign.center,
+                                style: AppTypography.cairo(
+                                  fontSize: 13,
+                                  color: textColor.withValues(alpha: 0.85),
+                                  height: 1.6,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 24),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.spa_rounded,
+                                    size: 14, color: accentColor),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'تطبيق سَكينة للقرآن الكريم',
+                                  style: AppTypography.cairo(
+                                    fontSize: 11,
+                                    color: accentColor.withValues(alpha: 0.8),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 28),
-            // Theme Selector
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                'اختر نمط التصميم:',
-                style: GoogleFonts.cairo(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
                 ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 50,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _cardThemes.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  final theme = _cardThemes[index];
-                  final isSelected = index == _selectedThemeIndex;
-                  final isDark = Theme.of(context).brightness == Brightness.dark;
-                  return ChoiceChip(
-                    label: Text(
-                      theme['name'] as String,
-                      style: GoogleFonts.cairo(
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected
-                            ? Colors.white
-                            : (isDark ? Colors.white70 : AppColors.textDark),
+                const SizedBox(height: 26),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'اختر نمط التصميم:',
+                    style: AppTypography.cairo(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 50,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _cardThemes.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) {
+                      final theme = _cardThemes[index];
+                      final isSelected = index == _selectedThemeIndex;
+                      final isDark =
+                          Theme.of(context).brightness == Brightness.dark;
+                      return ChoiceChip(
+                        label: Text(
+                          theme['name'] as String,
+                          style: AppTypography.cairo(
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                            color: isSelected
+                                ? Colors.white
+                                : (isDark ? Colors.white70 : AppColors.textDark),
+                          ),
+                        ),
+                        selected: isSelected,
+                        selectedColor: AppColors.primary,
+                        onSelected: (_) {
+                          setState(() => _selectedThemeIndex = index);
+                        },
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SwitchListTile(
+                  title: Text(
+                    'تضمين التفسير الميسر',
+                    style: AppTypography.cairo(fontWeight: FontWeight.w600),
+                  ),
+                  value: _includeTafseer,
+                  activeThumbColor: AppColors.primary,
+                  onChanged: (val) => setState(() => _includeTafseer = val),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 52,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            side: const BorderSide(color: AppColors.primary),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          icon: const Icon(Icons.copy_all_rounded),
+                          label: Text(
+                            'نسخ النص',
+                            style: AppTypography.cairo(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          onPressed: _copyCardText,
+                        ),
                       ),
                     ),
-                    selected: isSelected,
-                    selectedColor: AppColors.primary,
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedThemeIndex = index;
-                      });
-                    },
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 20),
-            // Options Switch
-            SwitchListTile(
-              title: Text('تضمين التفسير الميسر', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
-              value: _includeTafseer,
-              activeThumbColor: AppColors.primary,
-              onChanged: (val) {
-                setState(() {
-                  _includeTafseer = val;
-                });
-              },
-            ),
-            const SizedBox(height: 24),
-            // Action Button
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.goldLight,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  elevation: 4,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: SizedBox(
+                        height: 52,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: AppColors.goldLight,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            elevation: 4,
+                          ),
+                          icon: _isExportingImage
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.goldLight,
+                                  ),
+                                )
+                              : const Icon(Icons.download_rounded),
+                          label: Text(
+                            _isExportingImage
+                                ? 'جاري التصدير...'
+                                : 'حفظ كصورة PNG عالية الدقة',
+                            style: AppTypography.cairo(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          onPressed: _isExportingImage ? null : _exportCardAsPng,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                icon: const Icon(Icons.copy_all_rounded),
-                label: Text(
-                  'نسخ نص البطاقة للمشاركة',
-                  style: GoogleFonts.cairo(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                onPressed: _copyCardText,
-              ),
+                if (_lastSavedPath != null) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        UpdateService.openContainingFolder(_lastSavedPath!),
+                    icon: const Icon(Icons.folder_open_rounded, size: 18),
+                    label: Text(
+                      'فتح مجلد الصورة المحفوظة',
+                      style: AppTypography.cairo(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

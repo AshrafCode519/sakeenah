@@ -13,6 +13,9 @@ namespace {
 
 constexpr UINT kTrayCallbackMessage = WM_APP + 101;
 constexpr UINT kTrayIconId = 1;
+constexpr UINT kTrayMenuShow = 2001;
+constexpr UINT kTrayMenuTestNotify = 2002;
+constexpr UINT kTrayMenuExit = 2003;
 
 std::wstring Utf16FromUtf8(const std::string& utf8) {
   if (utf8.empty()) {
@@ -74,6 +77,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetupNotificationChannel();
+  EnsureTrayIcon();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -122,6 +126,25 @@ void FlutterWindow::SetupNotificationChannel() {
           }
           bool ok = ShowSystemNotification(title, body);
           result->Success(flutter::EncodableValue(ok));
+        } else if (call.method_name() == "setTrayBehavior") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args) {
+            auto it = args->find(flutter::EncodableValue("minimizeToTray"));
+            if (it != args->end()) {
+              if (const auto* val = std::get_if<bool>(&it->second)) {
+                minimize_to_tray_ = *val;
+              }
+            }
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "exitApp") {
+          force_close_ = true;
+          HWND hwnd = GetHandle();
+          if (hwnd) {
+            ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+          }
+          result->Success(flutter::EncodableValue(true));
         } else {
           result->NotImplemented();
         }
@@ -157,17 +180,61 @@ void FlutterWindow::EnsureTrayIcon() {
   }
 }
 
-bool FlutterWindow::ShowSystemNotification(const std::string& title,
-                                           const std::string& body) {
-  EnsureTrayIcon();
-  if (!tray_icon_added_) {
-    return false;
+void FlutterWindow::RestoreFromTray() {
+  HWND hwnd = GetHandle();
+  if (!hwnd) {
+    return;
+  }
+  if (::IsIconic(hwnd)) {
+    ::ShowWindow(hwnd, SW_RESTORE);
+  } else {
+    ::ShowWindow(hwnd, SW_SHOW);
+  }
+  ::SetForegroundWindow(hwnd);
+}
+
+void FlutterWindow::ShowTrayContextMenu() {
+  HWND hwnd = GetHandle();
+  if (!hwnd) {
+    return;
+  }
+  HMENU menu = ::CreatePopupMenu();
+  if (!menu) {
+    return;
   }
 
+  ::AppendMenuW(menu, MF_STRING, kTrayMenuShow,
+                L"\u0641\u062A\u062D \u0633\u064E\u0643\u0650\u064A\u0646\u0629 - Open Sakeenah");
+  ::AppendMenuW(menu, MF_STRING, kTrayMenuTestNotify,
+                L"\u0625\u0634\u0639\u0627\u0631 \u062A\u062C\u0631\u064A\u0628\u064A - Test Notification");
+  ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(menu, MF_STRING, kTrayMenuExit,
+                L"\u0625\u063A\u0644\u0627\u0642 \u0646\u0647\u0627\u0626\u064A - Exit");
+  ::SetMenuDefaultItem(menu, kTrayMenuShow, FALSE);
+
+  POINT pt{};
+  ::GetCursorPos(&pt);
+  ::SetForegroundWindow(hwnd);
+  ::TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
+  ::PostMessageW(hwnd, WM_NULL, 0, 0);
+  ::DestroyMenu(menu);
+}
+
+bool FlutterWindow::ShowSystemNotification(const std::string& title,
+                                           const std::string& body) {
   std::wstring wide_title = title.empty()
       ? std::wstring(L"\u0633\u064E\u0643\u0650\u064A\u0646\u0629")
       : Utf16FromUtf8(title);
   std::wstring wide_body = Utf16FromUtf8(body);
+  return ShowSystemNotificationWide(wide_title, wide_body);
+}
+
+bool FlutterWindow::ShowSystemNotificationWide(const std::wstring& wide_title,
+                                               const std::wstring& wide_body) {
+  EnsureTrayIcon();
+  if (!tray_icon_added_) {
+    return false;
+  }
 
   tray_nid_.uFlags = NIF_INFO | NIF_TIP;
   tray_nid_.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
@@ -212,16 +279,45 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+    case WM_CLOSE:
+      if (minimize_to_tray_ && !force_close_) {
+        EnsureTrayIcon();
+        ::ShowWindow(hwnd, SW_HIDE);
+        if (!minimized_hint_shown_) {
+          minimized_hint_shown_ = true;
+          ShowSystemNotificationWide(
+              L"\u0633\u064E\u0643\u0650\u064A\u0646\u0629",
+              L"\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u064A\u0639\u0645\u0644 \u0641\u064A \u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0644\u062A\u0646\u0628\u064A\u0647\u0627\u062A \u0627\u0644\u0635\u0644\u0627\u0629 \u0648\u0627\u0644\u0623\u0630\u0643\u0627\u0631");
+        }
+        return 0;
+      }
+      break;
+    case WM_COMMAND: {
+      const UINT cmd = LOWORD(wparam);
+      if (cmd == kTrayMenuShow) {
+        RestoreFromTray();
+        return 0;
+      }
+      if (cmd == kTrayMenuTestNotify) {
+        ShowSystemNotificationWide(
+            L"\u0633\u064E\u0643\u0650\u064A\u0646\u0629",
+            L"\u0627\u0644\u0625\u0634\u0639\u0627\u0631\u0627\u062A \u062A\u0639\u0645\u0644 \u0628\u0646\u062C\u0627\u062D \u0641\u064A \u0627\u0644\u062E\u0644\u0641\u064A\u0629");
+        return 0;
+      }
+      if (cmd == kTrayMenuExit) {
+        force_close_ = true;
+        ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        return 0;
+      }
+      break;
+    }
     case kTrayCallbackMessage: {
       const UINT event_id = LOWORD(lparam);
       if (event_id == WM_LBUTTONUP || event_id == WM_LBUTTONDBLCLK ||
           event_id == NIN_BALLOONUSERCLICK) {
-        if (::IsIconic(hwnd)) {
-          ::ShowWindow(hwnd, SW_RESTORE);
-        } else {
-          ::ShowWindow(hwnd, SW_SHOW);
-        }
-        ::SetForegroundWindow(hwnd);
+        RestoreFromTray();
+      } else if (event_id == WM_RBUTTONUP || event_id == WM_CONTEXTMENU) {
+        ShowTrayContextMenu();
       }
       break;
     }
