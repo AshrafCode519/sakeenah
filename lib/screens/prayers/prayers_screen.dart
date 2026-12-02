@@ -171,8 +171,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
     final nextPrayer = _prayers.isNotEmpty
         ? _prayers.firstWhere((p) => p.isNext, orElse: () => _prayers.first)
         : null;
-    final hijri = (_hijriOffsetDays == 0 ? nextPrayer?.hijriDate : null) ??
-        PrayerTimesService.getVerifiedHijriDateForNow(
+    final hijri = PrayerTimesService.getVerifiedHijriDateForNow(
           now,
           offsetDays: _hijriOffsetDays,
         ) ??

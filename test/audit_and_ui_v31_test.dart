@@ -9,7 +9,6 @@ import 'package:sakeenah/core/services/prayer_times_service.dart';
 import 'package:sakeenah/core/services/quran_15_lines_service.dart';
 import 'package:sakeenah/core/services/storage_service.dart';
 import 'package:sakeenah/core/services/update_service.dart';
-import 'package:sakeenah/core/utils/arabic_numbers.dart';
 import 'package:sakeenah/core/utils/tajweed_parser.dart';
 import 'package:sakeenah/data/locations_data.dart';
 import 'package:sakeenah/data/quran_data.dart';
@@ -199,8 +198,8 @@ void main() {
     });
 
     test('UpdateService parses SHA-256 digest and compares prereleases cleanly', () async {
-      expect(UpdateService.isNewerVersion('3.1.0', currentOverride: '3.1.0-beta.1'), isTrue);
-      expect(UpdateService.isNewerVersion('3.1.0-beta.1', currentOverride: '3.1.0'), isFalse);
+      expect(UpdateService.isNewerVersion('3.1.0', localVersion: '3.1.0-beta.1'), isTrue);
+      expect(UpdateService.isNewerVersion('3.1.0-beta.1', localVersion: '3.1.0'), isFalse);
 
       final tmp = File('${Directory.systemTemp.path}/sakeenah_sha_test.bin');
       await tmp.writeAsBytes(utf8.encode('sakeenah-release-test'));

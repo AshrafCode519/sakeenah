@@ -37,9 +37,15 @@ class IslamicHeaderCard extends StatelessWidget {
           final prayers = PrayerTimesService.getTodayPrayerTimes(location: location, date: now);
           return prayers.firstWhere((p) => p.isNext, orElse: () => prayers.first);
         }();
-    final hijriDate = (hijriOffsetDays == 0 ? nextPrayer.hijriDate : null) ??
-        PrayerTimesService.getVerifiedHijriDateForNow(now, offsetDays: hijriOffsetDays) ??
-        PrayerTimesService.getApproximateHijriDate(now, offsetDays: hijriOffsetDays);
+    final hijriDate =
+        PrayerTimesService.getVerifiedHijriDateForNow(
+          now,
+          offsetDays: hijriOffsetDays,
+        ) ??
+        PrayerTimesService.getApproximateHijriDate(
+          now,
+          offsetDays: hijriOffsetDays,
+        );
 
     final surahName = QuranData.allSurahs.firstWhere(
       (s) => s.number == bookmarkSurahNumber,
