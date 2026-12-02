@@ -13,6 +13,7 @@ import 'package:sakeenah/core/services/system_notification_service.dart';
 import 'package:sakeenah/core/services/update_service.dart';
 import 'package:sakeenah/core/services/platform_updater.dart';
 import 'package:sakeenah/data/locations_data.dart';
+import 'package:sakeenah/models/app_update_info.dart';
 import 'package:sakeenah/models/khatmah_plan.dart';
 import 'package:sakeenah/models/quran_bookmark.dart';
 
