@@ -1364,26 +1364,35 @@ class LocationsData {
 
   /// Returns location matching country and city or governorate
   static LocationModel getLocation(String country, String city, [String? governorate]) {
+    // 1. Exact country + city (+ governorate if provided)
     if (governorate != null && governorate.isNotEmpty) {
-      final matchGov = allLocations.firstWhere(
-        (l) => l.country == country && (l.governorate == governorate || l.city == city),
-        orElse: () => allLocations.firstWhere(
-          (l) => l.country == country && l.city == city,
-          orElse: () => allLocations.firstWhere(
-            (l) => l.country == country,
-            orElse: () => allLocations.first, // Default Cairo
-          ),
-        ),
-      );
-      return matchGov;
+      for (final l in allLocations) {
+        if (l.country == country && l.city == city && l.governorate == governorate) {
+          return l;
+        }
+      }
     }
 
+    // 2. Exact country + city
+    for (final l in allLocations) {
+      if (l.country == country && (l.city == city || l.governorate == city)) {
+        return l;
+      }
+    }
+
+    // 3. Fallback to governorate match if city changed
+    if (governorate != null && governorate.isNotEmpty) {
+      for (final l in allLocations) {
+        if (l.country == country && l.governorate == governorate) {
+          return l;
+        }
+      }
+    }
+
+    // 4. Country fallback, then Cairo default
     return allLocations.firstWhere(
-      (l) => l.country == country && (l.city == city || l.governorate == city),
-      orElse: () => allLocations.firstWhere(
-        (l) => l.country == country,
-        orElse: () => allLocations.first, // Default Cairo
-      ),
+      (l) => l.country == country,
+      orElse: () => allLocations.first,
     );
   }
 }

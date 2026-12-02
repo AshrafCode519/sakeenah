@@ -7,8 +7,13 @@ import '../../data/athkar_data.dart';
 
 class FloatingAthkarBanner extends StatefulWidget {
   final VoidCallback? onClose;
+  final int intervalMinutes;
 
-  const FloatingAthkarBanner({super.key, this.onClose});
+  const FloatingAthkarBanner({
+    super.key,
+    this.onClose,
+    this.intervalMinutes = 15,
+  });
 
   @override
   State<FloatingAthkarBanner> createState() => _FloatingAthkarBannerState();
@@ -21,8 +26,21 @@ class _FloatingAthkarBannerState extends State<FloatingAthkarBanner> {
   @override
   void initState() {
     super.initState();
-    // Auto-cycle dhikr every 25 seconds
-    _timer = Timer.periodic(const Duration(seconds: 25), (_) {
+    _startTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant FloatingAthkarBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.intervalMinutes != widget.intervalMinutes) {
+      _startTimer();
+    }
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    final minutes = widget.intervalMinutes.clamp(1, 60);
+    _timer = Timer.periodic(Duration(minutes: minutes), (_) {
       if (mounted) {
         setState(() {
           _currentIndex = (_currentIndex + 1) % AthkarData.floatingAthkar.length;
@@ -72,12 +90,12 @@ class _FloatingAthkarBannerState extends State<FloatingAthkarBanner> {
         ),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: AppColors.primaryAccent.withOpacity(0.35),
+          color: AppColors.primaryAccent.withValues(alpha: 0.35),
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.08),
+            color: AppColors.primary.withValues(alpha: 0.08),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -89,7 +107,7 @@ class _FloatingAthkarBannerState extends State<FloatingAthkarBanner> {
             padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppColors.primaryAccent.withOpacity(0.18),
+              color: AppColors.primaryAccent.withValues(alpha: 0.18),
             ),
             child: const Icon(
               Icons.notifications_active_outlined,

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/services/prayer_times_service.dart';
 import '../../core/services/storage_service.dart';
+import '../../core/utils/arabic_numbers.dart';
 import '../../data/locations_data.dart';
 import '../../models/location_model.dart';
 import 'widgets/country_city_picker_dialog.dart';
@@ -16,18 +18,26 @@ class PrayersScreen extends StatefulWidget {
 }
 
 class _PrayersScreenState extends State<PrayersScreen> {
-  LocationModel _currentLocation = LocationsData.allLocations.first; // Default Cairo
+  LocationModel _currentLocation = LocationsData.allLocations.first;
   List<PrayerTimeItem> _prayers = [];
   bool _isLoading = true;
+  String _loadedDateKey = '';
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _loadLocationAndPrayers();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) {
-        _refreshTimes();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final now = DateTime.now();
+      final todayKey = '${now.year}-${now.month}-${now.day}';
+      if (_loadedDateKey.isNotEmpty && todayKey != _loadedDateKey) {
+        _loadLocationAndPrayers();
+      } else if (_prayers.isNotEmpty) {
+        setState(() {
+          _prayers = PrayerTimesService.markNextPrayer(_prayers, referenceTime: now);
+        });
       }
     });
   }
@@ -44,25 +54,49 @@ class _PrayersScreenState extends State<PrayersScreen> {
     final city = storage.selectedCity;
     final governorate = storage.selectedGovernorate;
     final loc = LocationsData.getLocation(country, city, governorate);
+    final now = DateTime.now();
 
-    setState(() {
-      _currentLocation = loc;
-      _isLoading = true;
-    });
+    if (mounted) {
+      setState(() {
+        _currentLocation = loc;
+        _isLoading = true;
+      });
+    }
 
     final times = await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
     if (mounted) {
       setState(() {
         _prayers = times;
+        _loadedDateKey = '${now.year}-${now.month}-${now.day}';
         _isLoading = false;
       });
     }
   }
 
-  void _refreshTimes() {
-    setState(() {
-      _prayers = PrayerTimesService.getTodayPrayerTimes(location: _currentLocation);
-    });
+  IconData _getPrayerIcon(String nameEnglish) {
+    switch (nameEnglish) {
+      case 'Fajr':
+        return Icons.wb_twilight_rounded;
+      case 'Sunrise':
+        return Icons.wb_sunny_outlined;
+      case 'Dhuhr':
+        return Icons.wb_sunny_rounded;
+      case 'Asr':
+        return Icons.light_mode_rounded;
+      case 'Maghrib':
+        return Icons.nights_stay_outlined;
+      case 'Isha':
+      default:
+        return Icons.bedtime_rounded;
+    }
+  }
+
+  String _formatCountdown(Duration d) {
+    final totalSeconds = d.inSeconds.clamp(0, 86400);
+    final h = (totalSeconds ~/ 3600).toString().padLeft(2, '0');
+    final m = ((totalSeconds % 3600) ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    return ArabicUtils.toArabicDigits('$h:$m:$s');
   }
 
   void _openLocationPicker() {
@@ -71,6 +105,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
       builder: (ctx) => CountryCityPickerDialog(
         currentLocation: _currentLocation,
         onLocationSelected: (newLoc) async {
+          final now = DateTime.now();
           setState(() {
             _currentLocation = newLoc;
             _isLoading = true;
@@ -79,6 +114,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
           if (mounted) {
             setState(() {
               _prayers = times;
+              _loadedDateKey = '${now.year}-${now.month}-${now.day}';
               _isLoading = false;
             });
           }
@@ -95,6 +131,11 @@ class _PrayersScreenState extends State<PrayersScreen> {
     final nextPrayer = _prayers.isNotEmpty
         ? _prayers.firstWhere((p) => p.isNext, orElse: () => _prayers.first)
         : null;
+    final remaining = nextPrayer != null
+        ? PrayerTimesService.timeUntilNextPrayer(nextPrayer, now)
+        : Duration.zero;
+    final qiblaDegrees = PrayerTimesService.getQiblaAngleDegrees(_currentLocation);
+    final qiblaDirection = PrayerTimesService.getCompassDirectionArabic(qiblaDegrees);
 
     return Scaffold(
       appBar: AppBar(
@@ -113,17 +154,17 @@ class _PrayersScreenState extends State<PrayersScreen> {
               padding: const EdgeInsets.all(18),
               child: Column(
                 children: [
-                  // Quick Governorate Switcher Banner (اختيار المحافظة لتوقيت صحيح 100%)
+                  // Quick Governorate Switcher Banner
                   Container(
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
                       color: isDark ? AppColors.darkCard : Colors.white,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.04),
+                          color: Colors.black.withValues(alpha: 0.04),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -138,7 +179,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                               Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: AppColors.gold.withOpacity(0.12),
+                                  color: AppColors.gold.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: const Icon(Icons.location_on_rounded, color: AppColors.gold, size: 20),
@@ -177,7 +218,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                           ),
                           style: TextButton.styleFrom(
                             foregroundColor: AppColors.gold,
-                            backgroundColor: AppColors.gold.withOpacity(0.1),
+                            backgroundColor: AppColors.gold.withValues(alpha: 0.1),
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
@@ -186,16 +227,16 @@ class _PrayersScreenState extends State<PrayersScreen> {
                     ),
                   ),
 
-                  // Top Hero Card: Next Prayer & Countdown
+                  // Top Hero Card: Next Prayer & Live Countdown
                   Container(
                     padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
                       gradient: AppColors.islamicGradient,
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: AppColors.gold.withOpacity(0.5), width: 1.5),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.5), width: 1.5),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primaryDark.withOpacity(0.35),
+                          color: AppColors.primaryDark.withValues(alpha: 0.35),
                           blurRadius: 16,
                           offset: const Offset(0, 6),
                         ),
@@ -221,9 +262,9 @@ class _PrayersScreenState extends State<PrayersScreen> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.15),
+                                  color: Colors.white.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: AppColors.gold.withOpacity(0.4)),
+                                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
                                 ),
                                 child: Row(
                                   children: [
@@ -243,7 +284,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 18),
                         Text(
                           'الصلاة القادمة',
                           style: GoogleFonts.cairo(
@@ -269,14 +310,30 @@ class _PrayersScreenState extends State<PrayersScreen> {
                             color: Colors.white,
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        // Method note
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.gold.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+                          ),
+                          child: Text(
+                            'المتبقي: ${_formatCountdown(remaining)}',
+                            style: GoogleFonts.cairo(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.goldLight,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
                         Text(
                           'الحساب: ${_currentLocation.methodName}',
                           textAlign: TextAlign.center,
                           style: GoogleFonts.cairo(
                             fontSize: 11,
-                            color: AppColors.goldLight.withOpacity(0.85),
+                            color: AppColors.goldLight.withValues(alpha: 0.85),
                           ),
                         ),
                       ],
@@ -288,34 +345,25 @@ class _PrayersScreenState extends State<PrayersScreen> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: _prayers.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final p = _prayers[index];
                       final isNext = p.isNext;
-
-                      IconData getPrayerIcon(String name) {
-                        if (name.contains('الفجر')) return Icons.wb_twilight_rounded;
-                        if (name.contains('الشروق')) return Icons.wb_sunny_outlined;
-                        if (name.contains('الظهر')) return Icons.wb_sunny_rounded;
-                        if (name.contains('العصر')) return Icons.cloud_outlined;
-                        if (name.contains('المغرب')) return Icons.nights_stay_outlined;
-                        return Icons.bedtime_rounded;
-                      }
 
                       return Container(
                         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                         decoration: BoxDecoration(
                           color: isNext
-                              ? AppColors.primary.withOpacity(isDark ? 0.3 : 0.1)
+                              ? AppColors.primary.withValues(alpha: isDark ? 0.3 : 0.1)
                               : (isDark ? AppColors.darkCard : Colors.white),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: isNext ? AppColors.gold : AppColors.gold.withOpacity(0.2),
+                            color: isNext ? AppColors.gold : AppColors.gold.withValues(alpha: 0.2),
                             width: isNext ? 1.8 : 1.0,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.03),
+                              color: Colors.black.withValues(alpha: 0.03),
                               blurRadius: 6,
                               offset: const Offset(0, 2),
                             ),
@@ -329,12 +377,14 @@ class _PrayersScreenState extends State<PrayersScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
-                                    color: (isNext ? AppColors.gold : AppColors.primary).withOpacity(0.15),
+                                    color: (isNext ? AppColors.gold : AppColors.primary).withValues(alpha: 0.15),
                                     shape: BoxShape.circle,
                                   ),
                                   child: Icon(
-                                    getPrayerIcon(p.nameArabic),
-                                    color: isNext ? AppColors.gold : AppColors.primary,
+                                    _getPrayerIcon(p.nameEnglish),
+                                    color: isNext
+                                        ? AppColors.gold
+                                        : (isDark ? AppColors.goldLight : AppColors.primary),
                                     size: 20,
                                   ),
                                 ),
@@ -365,7 +415,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                                     margin: const EdgeInsets.only(left: 8),
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: AppColors.gold.withOpacity(0.2),
+                                      color: AppColors.gold.withValues(alpha: 0.2),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
@@ -373,7 +423,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                                       style: GoogleFonts.cairo(
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
-                                        color: AppColors.goldDark,
+                                        color: isDark ? AppColors.goldLight : AppColors.goldDark,
                                       ),
                                     ),
                                   ),
@@ -399,7 +449,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                     decoration: BoxDecoration(
                       color: isDark ? AppColors.darkCard : Colors.white,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
                     ),
                     child: Column(
                       children: [
@@ -420,14 +470,14 @@ class _PrayersScreenState extends State<PrayersScreen> {
                         ),
                         const SizedBox(height: 18),
                         Container(
-                          width: 140,
-                          height: 140,
+                          width: 156,
+                          height: 156,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.gold.withOpacity(0.5), width: 2),
+                            border: Border.all(color: AppColors.gold.withValues(alpha: 0.55), width: 2),
                             gradient: RadialGradient(
                               colors: [
-                                AppColors.gold.withOpacity(0.1),
+                                AppColors.gold.withValues(alpha: 0.12),
                                 Colors.transparent,
                               ],
                             ),
@@ -435,19 +485,53 @@ class _PrayersScreenState extends State<PrayersScreen> {
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
-                              Transform.rotate(
-                                angle: -0.4,
-                                child: const Icon(
-                                  Icons.navigation_rounded,
-                                  size: 56,
-                                  color: AppColors.primaryLight,
+                              Positioned(
+                                top: 6,
+                                child: Text(
+                                  'ش',
+                                  style: GoogleFonts.cairo(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.gold,
+                                  ),
                                 ),
                               ),
                               Positioned(
-                                top: 8,
+                                bottom: 6,
                                 child: Text(
-                                  'الكعبة المشرفة',
-                                  style: GoogleFonts.cairo(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.gold),
+                                  'ج',
+                                  style: GoogleFonts.cairo(
+                                    fontSize: 10,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                right: 8,
+                                child: Text(
+                                  'ق',
+                                  style: GoogleFonts.cairo(
+                                    fontSize: 10,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 8,
+                                child: Text(
+                                  'غ',
+                                  style: GoogleFonts.cairo(
+                                    fontSize: 10,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                              Transform.rotate(
+                                angle: qiblaDegrees * math.pi / 180.0,
+                                child: Icon(
+                                  Icons.navigation_rounded,
+                                  size: 56,
+                                  color: isDark ? AppColors.goldLight : AppColors.primaryLight,
                                 ),
                               ),
                             ],
@@ -455,7 +539,16 @@ class _PrayersScreenState extends State<PrayersScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'الاتجاه المباشر للقبلة من مدينة ${_currentLocation.city}',
+                          'زاوية القبلة: ${ArabicUtils.toArabicDigits(qiblaDegrees.round())}° ($qiblaDirection) من الشمال الجغرافي',
+                          style: GoogleFonts.cairo(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.goldLight : AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'الاتجاه نحو الكعبة المشرفة من مدينة ${_currentLocation.city}',
                           style: GoogleFonts.cairo(fontSize: 12, color: AppColors.textMuted),
                         ),
                       ],

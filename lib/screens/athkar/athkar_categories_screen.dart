@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../data/athkar_data.dart';
+import '../../models/dhikr_model.dart';
 import 'athkar_reader_screen.dart';
 
 class AthkarCategoriesScreen extends StatelessWidget {
@@ -62,7 +63,7 @@ class AthkarCategoriesScreen extends StatelessWidget {
       body: ListView.separated(
         padding: const EdgeInsets.all(18),
         itemCount: categories.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 16),
+        separatorBuilder: (_, _) => const SizedBox(height: 16),
         itemBuilder: (context, index) {
           final cat = categories[index];
           final gradient = cat['gradient'] as LinearGradient;
@@ -70,7 +71,7 @@ class AthkarCategoriesScreen extends StatelessWidget {
             elevation: 3,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: AppColors.gold.withOpacity(0.2)),
+              side: BorderSide(color: AppColors.gold.withValues(alpha: 0.2)),
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(20),
@@ -80,7 +81,7 @@ class AthkarCategoriesScreen extends StatelessWidget {
                   MaterialPageRoute(
                     builder: (_) => AthkarReaderScreen(
                       title: cat['title'] as String,
-                      athkarList: cat['list'] as dynamic,
+                      athkarList: cat['list'] as List<DhikrModel>,
                       categoryKey: cat['key'] as String,
                     ),
                   ),
@@ -125,9 +126,9 @@ class AthkarCategoriesScreen extends StatelessWidget {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: AppColors.gold.withOpacity(isDark ? 0.2 : 0.12),
+                                  color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.12),
                                   borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: AppColors.gold.withOpacity(0.35)),
+                                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.35)),
                                 ),
                                 child: Text(
                                   '${ArabicUtils.toArabicDigits((cat['list'] as List).length)} ذِكراً',

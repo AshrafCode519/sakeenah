@@ -5,7 +5,8 @@
 
 set -e
 
-VERSION="1.0.0"
+VERSION=$(grep -E '^version:' pubspec.yaml | head -n1 | sed -E 's/^version:\s*([^+[:space:]]+).*/\1/')
+VERSION="${VERSION:-1.0.0}"
 ARCH="amd64"
 PACKAGE_NAME="sakeenah"
 DEB_DIR="build/debian/${PACKAGE_NAME}_${VERSION}_${ARCH}"
@@ -30,9 +31,9 @@ mkdir -p "$DEB_DIR/usr/share/applications"
 mkdir -p "$DEB_DIR/usr/share/icons/hicolor/256x256/apps"
 
 # 2. إنشاء ملف التحكم DEBIAN/control
-cat << 'EOF' > "$DEB_DIR/DEBIAN/control"
+cat << EOF > "$DEB_DIR/DEBIAN/control"
 Package: sakeenah
-Version: 1.0.0
+Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: amd64

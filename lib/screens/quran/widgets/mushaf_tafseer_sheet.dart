@@ -1,12 +1,15 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import '../../../core/services/quran_15_lines_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../models/ayah_model.dart';
 import '../../../models/surah_model.dart';
 import '../../../core/utils/arabic_numbers.dart';
 
-class MushafTafseerSheet extends StatelessWidget {
+class MushafTafseerSheet extends StatefulWidget {
   final AyahModel ayah;
   final SurahModel surah;
 
@@ -17,8 +20,59 @@ class MushafTafseerSheet extends StatelessWidget {
   });
 
   @override
+  State<MushafTafseerSheet> createState() => _MushafTafseerSheetState();
+}
+
+class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
+  String? _tafseerText;
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tafseerText = widget.ayah.tafseer ??
+        Quran15LinesService.instance.getTafseer(
+          widget.ayah.surahNumber,
+          widget.ayah.numberInSurah,
+        );
+    if (_tafseerText == null || _tafseerText!.isEmpty) {
+      _fetchTafseer();
+    }
+  }
+
+  Future<void> _fetchTafseer() async {
+    setState(() => _isLoading = true);
+    try {
+      final url = Uri.parse(
+        'https://api.alquran.cloud/v1/ayah/${widget.ayah.number}/ar.muyassar',
+      );
+      final response = await http.get(url).timeout(const Duration(seconds: 6));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final text = data['data']?['text'] as String?;
+        if (text != null && text.trim().isNotEmpty) {
+          Quran15LinesService.cacheTafseer(widget.ayah.number, text);
+          if (mounted) {
+            setState(() {
+              _tafseerText = text.trim();
+              _isLoading = false;
+            });
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final displayTafseer = (_tafseerText != null && _tafseerText!.isNotEmpty)
+        ? _tafseerText!
+        : 'تعذّر جلب التفسير الميسر حالياً (يرجى التحقق من الاتصال بالإنترنت).';
 
     return Container(
       constraints: BoxConstraints(
@@ -28,7 +82,7 @@ class MushafTafseerSheet extends StatelessWidget {
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkSurface : Colors.white,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border.all(color: AppColors.gold.withOpacity(0.35)),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.35)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -40,7 +94,7 @@ class MushafTafseerSheet extends StatelessWidget {
               width: 44,
               height: 4,
               decoration: BoxDecoration(
-                color: AppColors.gold.withOpacity(0.4),
+                color: AppColors.gold.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(4),
               ),
             ),
@@ -67,11 +121,11 @@ class MushafTafseerSheet extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.gold.withOpacity(0.15),
+                  color: AppColors.gold.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  'سورة ${surah.name} : آية ${ArabicUtils.toArabicDigits(ayah.numberInSurah)}',
+                  'سورة ${widget.surah.name} : آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}',
                   style: GoogleFonts.cairo(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -94,10 +148,10 @@ class MushafTafseerSheet extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: isDark ? AppColors.darkCard : const Color(0xFFF9F6EE),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.gold.withOpacity(0.25)),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.25)),
                     ),
                     child: Text(
-                      '﴿ ${ayah.text} ﴾',
+                      '﴿ ${widget.ayah.text} ﴾',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.amiri(
                         fontSize: 20,
@@ -118,14 +172,20 @@ class MushafTafseerSheet extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    ayah.tafseer ?? 'التفسير الميسر والمختصر للآية الكريمة المباركة.',
-                    style: GoogleFonts.cairo(
-                      fontSize: 15,
-                      color: isDark ? Colors.white70 : AppColors.textDark,
-                      height: 1.7,
+                  if (_isLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(child: CircularProgressIndicator(color: AppColors.gold)),
+                    )
+                  else
+                    Text(
+                      displayTafseer,
+                      style: GoogleFonts.cairo(
+                        fontSize: 15,
+                        color: isDark ? Colors.white70 : AppColors.textDark,
+                        height: 1.7,
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 24),
                 ],
               ),
@@ -137,8 +197,8 @@ class MushafTafseerSheet extends StatelessWidget {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.primary,
-                    side: const BorderSide(color: AppColors.primary),
+                    foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
+                    side: BorderSide(color: isDark ? AppColors.goldLight : AppColors.primary),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
@@ -146,7 +206,7 @@ class MushafTafseerSheet extends StatelessWidget {
                   label: Text('نسخ التفسير', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
                   onPressed: () {
                     Clipboard.setData(ClipboardData(
-                      text: '﴿ ${ayah.text} ﴾\n[سورة ${surah.name}: ${ayah.numberInSurah}]\n\nالتفسير:\n${ayah.tafseer ?? "التفسير الميسر والمختصر للآية الكريمة المباركة."}',
+                      text: '﴿ ${widget.ayah.text} ﴾\n[سورة ${widget.surah.name}: ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}]\n\nالتفسير:\n$displayTafseer',
                     ));
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(

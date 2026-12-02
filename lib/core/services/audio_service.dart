@@ -1,5 +1,6 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'storage_service.dart';
 
 class QuranAudioService {
   static final QuranAudioService _instance = QuranAudioService._internal();
@@ -9,6 +10,13 @@ class QuranAudioService {
     _player = AudioPlayer();
     _player.onPlayerStateChanged.listen((state) {
       isPlaying.value = (state == PlayerState.playing);
+      if (state == PlayerState.completed) {
+        currentAyahPlaying.value = null;
+      }
+    });
+    _player.onPlayerComplete.listen((_) {
+      isPlaying.value = false;
+      currentAyahPlaying.value = null;
     });
   }
 
@@ -26,11 +34,30 @@ class QuranAudioService {
     'ar.saoodshuraym': 'سعود الشريم',
   };
 
+  Future<void> init() async {
+    final storage = await StorageService.getInstance();
+    final saved = storage.selectedReciter;
+    if (availableReciters.containsKey(saved)) {
+      selectedReciter = saved;
+    }
+  }
+
+  Future<void> setReciter(String reciter) async {
+    if (!availableReciters.containsKey(reciter)) return;
+    selectedReciter = reciter;
+    final storage = await StorageService.getInstance();
+    await storage.setSelectedReciter(reciter);
+  }
+
+  String buildAyahUrl(int globalAyahNumber) {
+    return 'https://cdn.islamic.network/quran/audio/128/$selectedReciter/$globalAyahNumber.mp3';
+  }
+
   Future<void> playAyahAudio({required int globalAyahNumber, String? customUrl}) async {
     try {
-      final url = customUrl ?? 'https://cdn.islamic.network/quran/audio/128/$selectedReciter/$globalAyahNumber.mp3';
-      currentAyahPlaying.value = globalAyahNumber;
       await _player.stop();
+      final url = customUrl ?? buildAyahUrl(globalAyahNumber);
+      currentAyahPlaying.value = globalAyahNumber;
       await _player.play(UrlSource(url));
     } catch (e) {
       debugPrint('Audio playback error: $e');

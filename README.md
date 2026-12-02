@@ -9,23 +9,30 @@
   <a href="https://github.com/AshrafCode519/sakeenah/actions/workflows/build_linux.yml">
     <img src="https://github.com/AshrafCode519/sakeenah/actions/workflows/build_linux.yml/badge.svg" alt="Build Linux Desktop App" />
   </a>
+  <a href="https://github.com/AshrafCode519/sakeenah/actions/workflows/build_windows.yml">
+    <img src="https://github.com/AshrafCode519/sakeenah/actions/workflows/build_windows.yml/badge.svg" alt="Build Windows Desktop App" />
+  </a>
   <img src="https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter" alt="Flutter" />
-  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Web%20%7C%20Windows-brightgreen" alt="Platforms" />
+  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20Web%20%7C%20Android-brightgreen" alt="Platforms" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License" />
 </p>
 
-تطبيق إسلامي شامل صُمم بعناية فائقة ليدمج أفضل مزايا تطبيقي **"آية" (Ayah)** و**"أذكار المسلم" (Athkar)** بهوية بصرية إسلامية فاخرة وراقية، مع دعم كامل لسطح المكتب وأنظمة لينكس والويب.
+تطبيق إسلامي شامل صُمم بعناية فائقة ليدمج أفضل مزايا تطبيقي **"آية" (Ayah)** و**"أذكار المسلم" (Athkar)** بهوية بصرية إسلامية فاخرة وراقية، مع دعم كامل لسطح المكتب (ويندوز ولينكس) وإشعارات النظام ونظام تحديثات تلقائي.
 
 ---
 
-## 📥 تحميل وتثبيت نسخة لينكس (Linux Desktop)
+## 📥 التحميل والتثبيت (Windows & Linux)
 
-يمكنك تحميل النسخة الجاهزة مباشرة من صفحة [**Releases**](https://github.com/AshrafCode519/sakeenah/releases) أو من أحدث عملية بناء في [**GitHub Actions**](https://github.com/AshrafCode519/sakeenah/actions).
+يمكنك تحميل النسخ الجاهزة مباشرة من صفحة [**Releases**](https://github.com/AshrafCode519/sakeenah/releases) أو من أحدث عملية بناء في [**GitHub Actions**](https://github.com/AshrafCode519/sakeenah/actions).
 
-### 1. تثبيت حزمة دبيان / أوبونتو (`.deb`):
+### 1. تثبيت نسخة ويندوز (`Setup.exe` أو النسخة المحمولة `.zip`):
+- حمّل ملف **`sakeenah-1.1.0-windows-setup.exe`** وشغّله للتثبيت المباشر مع اختصار سطح المكتب وخيار التشغيل التلقائي لإشعارات الأذكار والصلوات.
+- أو حمّل النسخة المحمولة **`sakeenah-windows-x64.zip`** وفك الضغط وشغّل `sakeenah.exe`.
+
+### 2. تثبيت حزمة دبيان / أوبونتو (`.deb`):
 مناسب لتوزيعات **Ubuntu**, **Debian**, **Linux Mint**, **Pop!_OS**:
 ```bash
-sudo dpkg -i sakeenah_1.0.0_amd64.deb
+sudo dpkg -i sakeenah_1.1.0_amd64.deb
 # في حال نقص أي مكتبات:
 sudo apt-get install -f
 ```
@@ -95,6 +102,13 @@ flutter run -d linux
 ```bash
 flutter run -d windows
 ```
+
+### بناء ملف التثبيت Setup لويندوز (`setup.exe` + `.zip`):
+يتطلب وجود [Flutter SDK](https://flutter.dev) و[Inno Setup 6](https://jrsoftware.org/isinfo.php):
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_windows_setup.ps1
+```
+ينتج عن السكريبت ملف التثبيت `build/sakeenah-<version>-windows-setup.exe` والنسخة المحمولة `build/sakeenah-windows-x64.zip`.
 
 ### بناء حزمة لينكس `.deb` محلياً:
 ```bash

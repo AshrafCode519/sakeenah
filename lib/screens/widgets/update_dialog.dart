@@ -1,0 +1,467 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+import '../../core/services/storage_service.dart';
+import '../../core/services/update_service.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/utils/arabic_numbers.dart';
+import '../../models/app_update_info.dart';
+
+class UpdateDialog extends StatefulWidget {
+  final AppUpdateInfo updateInfo;
+  final VoidCallback? onSkipped;
+
+  const UpdateDialog({
+    super.key,
+    required this.updateInfo,
+    this.onSkipped,
+  });
+
+  static Future<void> show(
+    BuildContext context,
+    AppUpdateInfo updateInfo, {
+    VoidCallback? onSkipped,
+  }) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => UpdateDialog(
+        updateInfo: updateInfo,
+        onSkipped: onSkipped,
+      ),
+    );
+  }
+
+  @override
+  State<UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<UpdateDialog> {
+  bool _isDownloading = false;
+  bool _isCancelled = false;
+  int _receivedBytes = 0;
+  int _totalBytes = 0;
+  String? _downloadedPath;
+  String? _downloadError;
+
+  UpdateAsset? get _bestAsset =>
+      UpdateService.pickBestAssetForPlatform(widget.updateInfo);
+
+  Future<void> _startDownloadOrOpen() async {
+    final asset = _bestAsset;
+    if (asset != null && UpdateService.supportsDirectDownload) {
+      setState(() {
+        _isDownloading = true;
+        _isCancelled = false;
+        _receivedBytes = 0;
+        _totalBytes = asset.sizeBytes;
+        _downloadedPath = null;
+        _downloadError = null;
+      });
+
+      final path = await UpdateService.downloadUpdateAsset(
+        asset: asset,
+        isCancelled: () => _isCancelled,
+        onProgress: (received, total) {
+          if (!mounted) return;
+          setState(() {
+            _receivedBytes = received;
+            if (total > 0) _totalBytes = total;
+          });
+        },
+      );
+
+      if (!mounted) return;
+      if (_isCancelled) {
+        setState(() {
+          _isDownloading = false;
+        });
+        return;
+      }
+
+      setState(() {
+        _isDownloading = false;
+        _downloadedPath = path;
+        if (path == null) {
+          _downloadError = 'تعذّر تنزيل حزمة التحديث مباشرة. يمكنك فتح صفحة الإصدار على GitHub.';
+        }
+      });
+      return;
+    }
+
+    final urlToOpen = asset?.downloadUrl.isNotEmpty == true
+        ? asset!.downloadUrl
+        : widget.updateInfo.htmlUrl;
+    await _openUrlWithFallback(urlToOpen);
+  }
+
+  Future<void> _openUrlWithFallback(String url) async {
+    final opened = await UpdateService.openUrl(url);
+    if (!opened && mounted) {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم نسخ رابط التحديث، يمكنك فتحه في المتصفح',
+            style: GoogleFonts.cairo(),
+          ),
+          backgroundColor: AppColors.primary,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _skipThisVersion() async {
+    final storage = await StorageService.getInstance();
+    await storage.setSkippedUpdateVersion(widget.updateInfo.version);
+    widget.onSkipped?.call();
+    if (mounted) Navigator.pop(context);
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    final mb = bytes / (1024 * 1024);
+    if (mb >= 1) return '${mb.toStringAsFixed(1)} MB';
+    return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final info = widget.updateInfo;
+    final asset = _bestAsset;
+    final progress = (_totalBytes > 0)
+        ? (_receivedBytes / _totalBytes).clamp(0.0, 1.0)
+        : null;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Islamic Header Banner
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: AppColors.islamicGradient,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border(
+                  bottom: BorderSide(color: AppColors.gold.withValues(alpha: 0.45)),
+                ),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.gold.withValues(alpha: 0.2),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.5)),
+                    ),
+                    child: const Icon(
+                      Icons.system_update_rounded,
+                      color: AppColors.goldLight,
+                      size: 30,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'يتوفر تحديث جديد لتطبيق سَكِينة',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.cairo(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.goldLight,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      'الإصدار ${ArabicUtils.toArabicDigits(UpdateService.currentVersion)}  ←  ${ArabicUtils.toArabicDigits(info.version)}',
+                      style: GoogleFonts.cairo(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          info.releaseName,
+                          style: GoogleFonts.cairo(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.goldLight : AppColors.primary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (info.publishedAt != null)
+                        Text(
+                          DateFormat('yyyy/MM/dd', 'en').format(info.publishedAt!.toLocal()),
+                          style: GoogleFonts.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'ما الجديد في هذا الإصدار:',
+                    style: GoogleFonts.cairo(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.goldDark,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 150),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.darkCard : AppColors.parchment,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.2)),
+                    ),
+                    child: SingleChildScrollView(
+                      child: Text(
+                        info.changelog.isNotEmpty
+                            ? info.changelog
+                            : 'تحسينات عامة في الأداء وإصلاحات لثبات التطبيق.',
+                        style: GoogleFonts.cairo(
+                          fontSize: 12.5,
+                          color: isDark ? Colors.white70 : AppColors.textDark,
+                          height: 1.6,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (asset != null) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Icon(Icons.inventory_2_outlined, size: 16, color: AppColors.gold),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'الحزمة (${UpdateService.platformName}): ${asset.name}${asset.formattedSize.isNotEmpty ? ' • ${asset.formattedSize}' : ''}',
+                            style: GoogleFonts.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+
+                  // Download Progress Section
+                  if (_isDownloading) ...[
+                    const SizedBox(height: 16),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 8,
+                        backgroundColor: isDark ? Colors.white12 : Colors.black12,
+                        valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primaryAccent),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _totalBytes > 0
+                              ? 'جاري التنزيل: ${_formatBytes(_receivedBytes)} / ${_formatBytes(_totalBytes)}'
+                              : 'جاري التنزيل: ${_formatBytes(_receivedBytes)}',
+                          style: GoogleFonts.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                        ),
+                        if (progress != null)
+                          Text(
+                            '${ArabicUtils.toArabicDigits((progress * 100).round())}%',
+                            style: GoogleFonts.cairo(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primaryAccent,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+
+                  if (_downloadError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _downloadError!,
+                      style: GoogleFonts.cairo(fontSize: 12, color: AppColors.error),
+                    ),
+                  ],
+
+                  if (_downloadedPath != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.success.withValues(alpha: 0.35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'تم تنزيل التحديث بنجاح:',
+                            style: GoogleFonts.cairo(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.success,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _downloadedPath!,
+                            style: GoogleFonts.cairo(fontSize: 11, color: AppColors.textMuted),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 18),
+
+                  // Action Buttons
+                  if (_downloadedPath != null)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => UpdateService.openContainingFolder(_downloadedPath!),
+                            icon: const Icon(Icons.folder_open_rounded, size: 18),
+                            label: Text('فتح المجلد', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
+                              side: BorderSide(color: isDark ? AppColors.goldLight : AppColors.primary),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () => UpdateService.openDownloadedFile(_downloadedPath!),
+                            icon: const Icon(Icons.install_desktop_rounded, size: 18),
+                            label: Text('تثبيت التحديث', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: AppColors.goldLight,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: _isDownloading ? null : _startDownloadOrOpen,
+                          icon: Icon(
+                            (asset != null && UpdateService.supportsDirectDownload)
+                                ? Icons.download_rounded
+                                : Icons.open_in_new_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            _isDownloading
+                                ? 'جاري التحميل...'
+                                : (asset != null && UpdateService.supportsDirectDownload)
+                                    ? 'تحميل التحديث الآن'
+                                    : 'فتح صفحة التحميل',
+                            style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: AppColors.goldLight,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                        if (_downloadError != null) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: () => _openUrlWithFallback(info.htmlUrl),
+                            icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                            label: Text('فتح صفحة GitHub', style: GoogleFonts.cairo()),
+                            style: OutlinedButton.styleFrom(
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            TextButton(
+                              onPressed: _isDownloading ? null : _skipThisVersion,
+                              child: Text(
+                                'تخطي هذا الإصدار',
+                                style: GoogleFonts.cairo(fontSize: 12, color: AppColors.textMuted),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                if (_isDownloading) {
+                                  setState(() => _isCancelled = true);
+                                } else {
+                                  Navigator.pop(context);
+                                }
+                              },
+                              child: Text(
+                                _isDownloading ? 'إلغاء التحميل' : 'لاحقاً',
+                                style: GoogleFonts.cairo(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? AppColors.goldLight : AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

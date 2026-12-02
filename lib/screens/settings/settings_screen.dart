@@ -1,11 +1,18 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/audio_service.dart';
+import '../../core/services/system_notification_service.dart';
+import '../../core/services/update_service.dart';
+import '../../core/utils/arabic_numbers.dart';
 import '../../data/locations_data.dart';
+import '../../models/app_update_info.dart';
 import '../../models/location_model.dart';
 import '../prayers/widgets/country_city_picker_dialog.dart';
+import '../widgets/update_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Function(bool isDark)? onThemeChanged;
@@ -20,8 +27,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isDark = false;
   bool _floatingAthkar = true;
   int _floatingInterval = 15;
+  bool _systemNotificationsEnabled = true;
+  bool _prayerNotificationsEnabled = true;
   String _selectedReciter = 'ar.alafasy';
   LocationModel _currentLocation = LocationsData.allLocations.first;
+  bool _autoCheckUpdates = true;
+  bool _isCheckingUpdate = false;
+  int _lastUpdateCheckMs = 0;
+  AppUpdateInfo? _cachedAvailableUpdate;
 
   @override
   void initState() {
@@ -34,13 +47,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final country = storage.selectedCountry;
     final city = storage.selectedCity;
     final governorate = storage.selectedGovernorate;
+
+    AppUpdateInfo? cachedUpdate;
+    final cachedRaw = storage.cachedLatestReleaseJson;
+    if (cachedRaw != null) {
+      try {
+        final info = UpdateService.parseReleaseJson(
+          jsonDecode(cachedRaw) as Map<String, dynamic>,
+        );
+        if (info != null && UpdateService.isNewerVersion(info.version)) {
+          cachedUpdate = info;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
     setState(() {
       _isDark = storage.isDarkMode;
       _floatingAthkar = storage.floatingAthkarEnabled;
       _floatingInterval = storage.floatingIntervalMinutes;
+      _systemNotificationsEnabled = storage.systemNotificationsEnabled;
+      _prayerNotificationsEnabled = storage.prayerNotificationsEnabled;
       _selectedReciter = QuranAudioService().selectedReciter;
       _currentLocation = LocationsData.getLocation(country, city, governorate);
+      _autoCheckUpdates = storage.autoCheckUpdates;
+      _lastUpdateCheckMs = storage.lastUpdateCheckMs;
+      _cachedAvailableUpdate = cachedUpdate;
     });
+  }
+
+  Future<void> _checkForUpdatesManually() async {
+    if (_isCheckingUpdate) return;
+    setState(() => _isCheckingUpdate = true);
+
+    final result = await UpdateService.checkForUpdates(force: true);
+    final storage = await StorageService.getInstance();
+    if (!mounted) return;
+
+    setState(() {
+      _isCheckingUpdate = false;
+      _lastUpdateCheckMs = storage.lastUpdateCheckMs;
+      if (result.hasUpdate) {
+        _cachedAvailableUpdate = result.updateInfo;
+      } else if (result.status == UpdateCheckStatus.upToDate) {
+        _cachedAvailableUpdate = null;
+      }
+    });
+
+    if (result.hasUpdate && result.updateInfo != null) {
+      await UpdateDialog.show(context, result.updateInfo!);
+      return;
+    }
+
+    final message = result.status == UpdateCheckStatus.upToDate
+        ? 'أنت تستخدم أحدث إصدار من سَكِينة (${ArabicUtils.toArabicDigits(UpdateService.currentVersion)})'
+        : 'تعذّر التحقق من التحديثات، تحقق من اتصالك بالإنترنت';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message, style: GoogleFonts.cairo()),
+        backgroundColor: result.status == UpdateCheckStatus.upToDate
+            ? AppColors.success
+            : AppColors.warning,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  String _formatLastCheckSubtitle() {
+    if (_cachedAvailableUpdate != null) {
+      return 'متاح تحديث جديد: ${ArabicUtils.toArabicDigits(_cachedAvailableUpdate!.version)}';
+    }
+    if (_lastUpdateCheckMs <= 0) {
+      return 'الإصدار الحالي: ${ArabicUtils.toArabicDigits(UpdateService.currentVersion)} • اضغط للفحص';
+    }
+    final dt = DateTime.fromMillisecondsSinceEpoch(_lastUpdateCheckMs);
+    final formatted = DateFormat('yyyy/MM/dd HH:mm', 'en').format(dt);
+    return 'الإصدار ${ArabicUtils.toArabicDigits(UpdateService.currentVersion)} • آخر فحص: $formatted';
   }
 
   void _openLocationPicker() {
@@ -87,7 +169,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text('الوضع الليلي الحقيقي', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
                   subtitle: Text('ألوان هادئة للعين أثناء القراءة ليلاً', style: GoogleFonts.cairo(fontSize: 12)),
                   value: _isDark,
-                  activeColor: AppColors.primary,
+                  activeThumbColor: AppColors.primary,
                   onChanged: (val) async {
                     setState(() => _isDark = val);
                     final storage = await StorageService.getInstance();
@@ -114,7 +196,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: ListTile(
               leading: const Icon(Icons.location_on_rounded, color: AppColors.primary),
               title: Text(
-                '${_currentLocation.city}، ${_currentLocation.country}',
+                _currentLocation.displayName,
                 style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
               ),
               subtitle: Text(
@@ -152,7 +234,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: _selectedReciter,
+                    initialValue: _selectedReciter,
                     decoration: InputDecoration(
                       filled: true,
                       fillColor: isDark ? AppColors.darkSurface : AppColors.parchment,
@@ -165,10 +247,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         child: Text(e.value, style: GoogleFonts.cairo(fontSize: 14)),
                       );
                     }).toList(),
-                    onChanged: (val) {
+                    onChanged: (val) async {
                       if (val != null) {
                         setState(() => _selectedReciter = val);
-                        QuranAudioService().selectedReciter = val;
+                        await QuranAudioService().setReciter(val);
                       }
                     },
                   ),
@@ -177,9 +259,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 20),
-          // Section: Floating Athkar Notifications
+          // Section: System Notifications & Floating Athkar
           Text(
-            'نظام الأذكار التلقائي (الظهور المنبثق)',
+            'نظام الإشعارات والتنبيهات (${SystemNotificationService.platformDisplayName})',
             style: GoogleFonts.cairo(
               fontSize: 14,
               fontWeight: FontWeight.bold,
@@ -192,11 +274,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               children: [
                 SwitchListTile(
+                  secondary: const Icon(Icons.desktop_windows_rounded, color: AppColors.primary),
+                  title: Text('إشعارات النظام الأصلية', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
+                  subtitle: Text('إرسال تنبيهات الأذكار والصلوات إلى شريط النظام', style: GoogleFonts.cairo(fontSize: 12)),
+                  value: _systemNotificationsEnabled,
+                  activeThumbColor: AppColors.primary,
+                  onChanged: (val) async {
+                    setState(() => _systemNotificationsEnabled = val);
+                    final storage = await StorageService.getInstance();
+                    await storage.setSystemNotificationsEnabled(val);
+                    if (val) {
+                      await SystemNotificationService.instance.requestPermissions();
+                    }
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.mosque_rounded, color: AppColors.primary),
+                  title: Text('تنبيهات دخول وقت الصلاة', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
+                  subtitle: Text('إشعار فوري عند حلول مواعيد الصلوات الخمس', style: GoogleFonts.cairo(fontSize: 12)),
+                  value: _prayerNotificationsEnabled,
+                  activeThumbColor: AppColors.primary,
+                  onChanged: (val) async {
+                    setState(() => _prayerNotificationsEnabled = val);
+                    final storage = await StorageService.getInstance();
+                    await storage.setPrayerNotificationsEnabled(val);
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
                   secondary: const Icon(Icons.notifications_active_rounded, color: AppColors.primary),
                   title: Text('شريط الأذكار والتنبيهات الدورية', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
-                  subtitle: Text('عرض أذكار خفيفة دون مقاطعة العمل', style: GoogleFonts.cairo(fontSize: 12)),
+                  subtitle: Text('عرض وإرسال أذكار خفيفة دورياً دون مقاطعة العمل', style: GoogleFonts.cairo(fontSize: 12)),
                   value: _floatingAthkar,
-                  activeColor: AppColors.primary,
+                  activeThumbColor: AppColors.primary,
                   onChanged: (val) async {
                     setState(() => _floatingAthkar = val);
                     final storage = await StorageService.getInstance();
@@ -211,7 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'تكرار الظهور: كل $_floatingInterval دقيقة',
+                          'تكرار الظهور والتنبيه: كل ${ArabicUtils.toArabicDigits(_floatingInterval)} دقيقة',
                           style: GoogleFonts.cairo(fontSize: 13, fontWeight: FontWeight.bold),
                         ),
                         Slider(
@@ -219,7 +330,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           min: 5,
                           max: 60,
                           divisions: 11,
-                          label: '$_floatingInterval دقيقة',
+                          label: '${ArabicUtils.toArabicDigits(_floatingInterval)} دقيقة',
                           activeColor: AppColors.primary,
                           onChanged: (val) async {
                             final intVal = val.round();
@@ -232,6 +343,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ],
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.send_rounded, color: AppColors.goldDark),
+                  title: Text('إرسال إشعار تجريبي الآن', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
+                  subtitle: Text('لاختبار ظهور إشعار سَكِينة في نظام التشغيل', style: GoogleFonts.cairo(fontSize: 12)),
+                  trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                  onTap: () async {
+                    final sent = await SystemNotificationService.instance.sendTestNotification();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          sent
+                              ? 'تم إرسال إشعار النظام بنجاح إلى ${SystemNotificationService.platformDisplayName}'
+                              : 'تعذّر عرض إشعار نظام أصلي على هذه البيئة (سيتم استخدام التنبيه الداخلي)',
+                          style: GoogleFonts.cairo(),
+                        ),
+                        backgroundColor: sent ? AppColors.success : AppColors.primary,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),
@@ -291,6 +425,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
           ),
+          const SizedBox(height: 20),
+          // Section: App Updates
+          Text(
+            'التحديثات والإصدار',
+            style: GoogleFonts.cairo(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: AppColors.goldDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.update_rounded, color: AppColors.primary),
+                  title: Text('التحقق التلقائي من التحديثات', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
+                  subtitle: Text('إشعارك تلقائياً عند صدور نسخة جديدة', style: GoogleFonts.cairo(fontSize: 12)),
+                  value: _autoCheckUpdates,
+                  activeThumbColor: AppColors.primary,
+                  onChanged: (val) async {
+                    setState(() => _autoCheckUpdates = val);
+                    final storage = await StorageService.getInstance();
+                    await storage.setAutoCheckUpdates(val);
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: _isCheckingUpdate
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.primary),
+                        )
+                      : Icon(
+                          _cachedAvailableUpdate != null
+                              ? Icons.new_releases_rounded
+                              : Icons.system_update_alt_rounded,
+                          color: _cachedAvailableUpdate != null
+                              ? AppColors.gold
+                              : AppColors.primary,
+                        ),
+                  title: Text(
+                    _cachedAvailableUpdate != null
+                        ? 'يتوفر تحديث جديد!'
+                        : 'التحقق من وجود تحديثات الآن',
+                    style: GoogleFonts.cairo(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    _formatLastCheckSubtitle(),
+                    style: GoogleFonts.cairo(
+                      fontSize: 12,
+                      color: _cachedAvailableUpdate != null ? AppColors.goldDark : null,
+                    ),
+                  ),
+                  trailing: _cachedAvailableUpdate != null
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: AppColors.gold.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'تحديث',
+                            style: GoogleFonts.cairo(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.goldDark,
+                            ),
+                          ),
+                        )
+                      : const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                  onTap: _isCheckingUpdate ? null : _checkForUpdatesManually,
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 28),
           // App About Card with Islamic Motif
           Container(
@@ -298,7 +510,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             decoration: BoxDecoration(
               gradient: AppColors.islamicGradient,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.gold.withOpacity(0.4)),
+              border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
             ),
             child: Column(
               children: [
@@ -322,10 +534,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'الإصدار 1.0.0 (Windows & Cross-Platform)',
+                  'الإصدار ${UpdateService.currentVersion} (${UpdateService.platformName})',
                   style: GoogleFonts.cairo(
                     fontSize: 10,
-                    color: AppColors.goldLight.withOpacity(0.8),
+                    color: AppColors.goldLight.withValues(alpha: 0.8),
                   ),
                 ),
               ],

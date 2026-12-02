@@ -47,10 +47,33 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
 
   Future<void> _loadStoredCounts() async {
     final storage = await StorageService.getInstance();
+    if (!mounted) return;
     setState(() {
       _dailyTotal = storage.dailyTasbihCount;
       _lifetimeTotal = storage.totalTasbihCount;
+      _counter = storage.masbahaCurrentCounter;
+      _roundCount = storage.masbahaRoundCount;
+      _target = storage.masbahaTarget;
+      _vibrationEnabled = storage.masbahaVibration;
+      final savedDhikr = storage.masbahaDhikr;
+      if (savedDhikr != null && savedDhikr.isNotEmpty) {
+        _selectedDhikr = savedDhikr;
+      }
+      if (_target > 0 && _counter >= _target) {
+        _counter = 0;
+      }
     });
+  }
+
+  Future<void> _saveMasbahaState() async {
+    final storage = await StorageService.getInstance();
+    await storage.saveMasbahaState(
+      counter: _counter,
+      roundCount: _roundCount,
+      target: _target,
+      dhikr: _selectedDhikr,
+      vibration: _vibrationEnabled,
+    );
   }
 
   void _onTapMasbaha() async {
@@ -70,20 +93,24 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
       if (_target > 0 && _counter >= _target) {
         _counter = 0;
         _roundCount++;
-        HapticFeedback.vibrate();
+        if (_vibrationEnabled) {
+          HapticFeedback.vibrate();
+        }
       }
     });
+    await _saveMasbahaState();
   }
 
   void _resetCurrent() {
     setState(() {
       _counter = 0;
     });
+    _saveMasbahaState();
   }
 
-  void _showCustomDhikrDialog() {
+  Future<void> _showCustomDhikrDialog() async {
     final controller = TextEditingController();
-    showDialog(
+    final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('ذكر مخصص', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
@@ -103,19 +130,19 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
             child: Text('تأكيد', style: GoogleFonts.cairo(color: Colors.white)),
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                setState(() {
-                  _selectedDhikr = controller.text.trim();
-                  _counter = 0;
-                });
-              }
-              Navigator.pop(context);
-            },
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
           ),
         ],
       ),
     );
+    controller.dispose();
+    if (result != null && result.isNotEmpty && mounted) {
+      setState(() {
+        _selectedDhikr = result;
+        _counter = 0;
+      });
+      await _saveMasbahaState();
+    }
   }
 
   @override
@@ -134,6 +161,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
               setState(() {
                 _vibrationEnabled = !_vibrationEnabled;
               });
+              _saveMasbahaState();
             },
           ),
           IconButton(
@@ -164,10 +192,10 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : Colors.white,
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
+                      color: Colors.black.withValues(alpha: 0.04),
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),
@@ -198,6 +226,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                             _selectedDhikr = val;
                             _counter = 0;
                           });
+                          _saveMasbahaState();
                         }
                       },
                       itemBuilder: (context) => [
@@ -252,7 +281,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                       border: Border.all(color: AppColors.gold, width: 3),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primaryDark.withOpacity(0.5),
+                          color: AppColors.primaryDark.withValues(alpha: 0.5),
                           blurRadius: 28,
                           spreadRadius: 4,
                           offset: const Offset(0, 10),
@@ -299,7 +328,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.12),
+                                color: Colors.white.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(14),
                               ),
                               child: Text(
@@ -326,10 +355,10 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : Colors.white,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.gold.withOpacity(0.25)),
+                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.25)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
+                      color: Colors.black.withValues(alpha: 0.04),
                       blurRadius: 10,
                       offset: const Offset(0, 3),
                     ),
@@ -339,9 +368,9 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
                     _buildStatCol('الدورات المكتملة', ArabicUtils.toArabicDigits(_roundCount)),
-                    Container(height: 36, width: 1, color: Colors.grey.withOpacity(0.3)),
+                    Container(height: 36, width: 1, color: Colors.grey.withValues(alpha: 0.3)),
                     _buildStatCol('تسبيح اليوم', ArabicUtils.toArabicDigits(_dailyTotal)),
-                    Container(height: 36, width: 1, color: Colors.grey.withOpacity(0.3)),
+                    Container(height: 36, width: 1, color: Colors.grey.withValues(alpha: 0.3)),
                     _buildStatCol('المجموع الكلي', ArabicUtils.toArabicDigits(_lifetimeTotal)),
                   ],
                 ),
@@ -355,13 +384,16 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
 
   Widget _buildTargetChip(int targetValue, String label) {
     final isSelected = _target == targetValue;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ChoiceChip(
       label: Text(
         label,
         style: GoogleFonts.cairo(
           fontSize: 12,
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          color: isSelected ? Colors.white : AppColors.textDark,
+          color: isSelected
+              ? Colors.white
+              : (isDark ? Colors.white70 : AppColors.textDark),
         ),
       ),
       selected: isSelected,
@@ -371,6 +403,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
           _target = targetValue;
           _counter = 0;
         });
+        _saveMasbahaState();
       },
     );
   }

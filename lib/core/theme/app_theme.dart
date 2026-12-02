@@ -27,7 +27,7 @@ class AppTheme {
         onSecondary: AppColors.primaryDark,
         surface: AppColors.cardLight,
         onSurface: AppColors.textDark,
-        outline: AppColors.gold.withOpacity(0.3),
+        outline: AppColors.gold.withValues(alpha: 0.3),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.primary,
@@ -43,10 +43,10 @@ class AppTheme {
       cardTheme: CardThemeData(
         color: AppColors.cardLight,
         elevation: 3,
-        shadowColor: AppColors.primaryDark.withOpacity(0.08),
+        shadowColor: AppColors.primaryDark.withValues(alpha: 0.08),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppColors.gold.withOpacity(0.2), width: 1),
+          side: BorderSide(color: AppColors.gold.withValues(alpha: 0.2), width: 1),
         ),
       ),
       textTheme: TextTheme(
@@ -95,7 +95,7 @@ class AppTheme {
         onSecondary: Colors.black,
         surface: AppColors.darkSurface,
         onSurface: AppColors.textLight,
-        outline: AppColors.gold.withOpacity(0.2),
+        outline: AppColors.gold.withValues(alpha: 0.2),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.darkSurface,
@@ -114,7 +114,7 @@ class AppTheme {
         shadowColor: Colors.black45,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppColors.gold.withOpacity(0.25), width: 1),
+          side: BorderSide(color: AppColors.gold.withValues(alpha: 0.25), width: 1),
         ),
       ),
       textTheme: TextTheme(

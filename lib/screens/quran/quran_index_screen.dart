@@ -38,9 +38,12 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final normalizedQuery = ArabicUtils.normalizeArabic(_searchQuery);
     final filteredSurahs = QuranData.allSurahs.where((s) {
-      final matchesSearch = s.name.contains(_searchQuery) ||
-          s.englishName.toLowerCase().contains(_searchQuery.toLowerCase());
+      final matchesSearch = normalizedQuery.isEmpty ||
+          ArabicUtils.normalizeArabic(s.name).contains(normalizedQuery) ||
+          s.englishName.toLowerCase().contains(normalizedQuery) ||
+          s.number.toString() == normalizedQuery;
       if (_filterType == 'Meccan') {
         return matchesSearch && s.isMeccan;
       } else if (_filterType == 'Medinan') {
@@ -64,7 +67,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
             decoration: BoxDecoration(
               color: isDark ? AppColors.darkSurface : Colors.white,
               border: Border(
-                bottom: BorderSide(color: AppColors.gold.withOpacity(0.2)),
+                bottom: BorderSide(color: AppColors.gold.withValues(alpha: 0.2)),
               ),
             ),
             child: Column(
@@ -81,11 +84,11 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide(color: AppColors.gold.withOpacity(0.3)),
+                      borderSide: BorderSide(color: AppColors.gold.withValues(alpha: 0.3)),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide(color: AppColors.gold.withOpacity(0.2)),
+                      borderSide: BorderSide(color: AppColors.gold.withValues(alpha: 0.2)),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -110,25 +113,26 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
           ),
           // Bookmark Resume Banner
           InkWell(
-            onTap: () {
+            onTap: () async {
               final surah = QuranData.allSurahs.firstWhere(
                 (s) => s.number == _bookmarkSurah,
                 orElse: () => QuranData.allSurahs.first,
               );
-              Navigator.push(
+              await Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (_) => SurahReaderScreen(surah: surah, initialAyah: _bookmarkAyah),
                 ),
               );
+              _loadBookmark();
             },
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: AppColors.gold.withOpacity(0.12),
+                color: AppColors.gold.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+                border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -138,7 +142,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
                       const Icon(Icons.bookmark_added_rounded, color: AppColors.gold, size: 20),
                       const SizedBox(width: 8),
                       Text(
-                        'موضع ختمتك الحالية: سورة ${QuranData.allSurahs.firstWhere((s) => s.number == _bookmarkSurah, orElse: () => QuranData.allSurahs.first).name} (آية $_bookmarkAyah)',
+                        'موضع ختمتك الحالية: سورة ${QuranData.allSurahs.firstWhere((s) => s.number == _bookmarkSurah, orElse: () => QuranData.allSurahs.first).name} (آية ${ArabicUtils.toArabicDigits(_bookmarkAyah)})',
                         style: GoogleFonts.cairo(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -157,14 +161,14 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               itemCount: filteredSurahs.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final surah = filteredSurahs[index];
                 return Card(
                   elevation: 1,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: AppColors.gold.withOpacity(0.15)),
+                    side: BorderSide(color: AppColors.gold.withValues(alpha: 0.15)),
                   ),
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -218,8 +222,8 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: surah.isMeccan
-                                ? Colors.amber.withOpacity(0.15)
-                                : Colors.teal.withOpacity(0.15),
+                                ? Colors.amber.withValues(alpha: 0.15)
+                                : Colors.teal.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -269,13 +273,16 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
 
   Widget _buildFilterChip(String label, String type) {
     final isSelected = _filterType == type;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ChoiceChip(
       label: Text(
         label,
         style: GoogleFonts.cairo(
           fontSize: 12,
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          color: isSelected ? Colors.white : AppColors.textDark,
+          color: isSelected
+              ? Colors.white
+              : (isDark ? Colors.white70 : AppColors.textDark),
         ),
       ),
       selected: isSelected,

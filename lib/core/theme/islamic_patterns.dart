@@ -43,7 +43,7 @@ class IslamicStarPainter extends CustomPainter {
 
     // Central small circle
     final circlePaint = Paint()
-      ..color = color.withOpacity(0.6)
+      ..color = color.withValues(alpha: 0.6)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, radius * 0.25, circlePaint);
   }
@@ -69,7 +69,7 @@ class ArabesqueBackgroundPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = primaryColor.withOpacity(opacity)
+      ..color = primaryColor.withValues(alpha: opacity)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
 
@@ -143,10 +143,10 @@ class IslamicOrnateBorder extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: borderColor.withOpacity(0.4), width: 1.2),
+        border: Border.all(color: borderColor.withValues(alpha: 0.4), width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: borderColor.withOpacity(0.08),
+            color: borderColor.withValues(alpha: 0.08),
             blurRadius: 12,
             spreadRadius: 1,
           ),

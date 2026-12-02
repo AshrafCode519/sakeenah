@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/islamic_patterns.dart';
 import '../../core/services/prayer_times_service.dart';
+import '../../core/utils/arabic_numbers.dart';
 import '../../models/location_model.dart';
 import '../../data/quran_data.dart';
 
@@ -12,6 +13,7 @@ class IslamicHeaderCard extends StatelessWidget {
   final int bookmarkSurahNumber;
   final int bookmarkAyahNumber;
   final LocationModel? location;
+  final PrayerTimeItem? nextPrayerOverride;
 
   const IslamicHeaderCard({
     super.key,
@@ -20,14 +22,18 @@ class IslamicHeaderCard extends StatelessWidget {
     this.bookmarkSurahNumber = 1,
     this.bookmarkAyahNumber = 1,
     this.location,
+    this.nextPrayerOverride,
   });
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final hijriDate = PrayerTimesService.getApproximateHijriDate(now);
-    final prayers = PrayerTimesService.getTodayPrayerTimes(location: location, date: now);
-    final nextPrayer = prayers.firstWhere((p) => p.isNext, orElse: () => prayers.first);
+    final nextPrayer = nextPrayerOverride ??
+        () {
+          final prayers = PrayerTimesService.getTodayPrayerTimes(location: location, date: now);
+          return prayers.firstWhere((p) => p.isNext, orElse: () => prayers.first);
+        }();
 
     final surahName = QuranData.allSurahs.firstWhere(
       (s) => s.number == bookmarkSurahNumber,
@@ -39,10 +45,10 @@ class IslamicHeaderCard extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: AppColors.islamicGradient,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.gold.withOpacity(0.4), width: 1.5),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.4), width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryDark.withOpacity(0.4),
+            color: AppColors.primaryDark.withValues(alpha: 0.4),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -94,9 +100,9 @@ class IslamicHeaderCard extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.12),
+                          color: Colors.white.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+                          border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
                         ),
                         child: Row(
                           children: [
@@ -123,9 +129,9 @@ class IslamicHeaderCard extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.2),
+                        color: Colors.black.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.gold.withOpacity(0.25)),
+                        border: Border.all(color: AppColors.gold.withValues(alpha: 0.25)),
                       ),
                       child: Column(
                         children: [
@@ -162,7 +168,7 @@ class IslamicHeaderCard extends StatelessWidget {
                             'سورة الرعد - آية ٢٨',
                             style: GoogleFonts.cairo(
                               fontSize: 11,
-                              color: AppColors.goldLight.withOpacity(0.8),
+                              color: AppColors.goldLight.withValues(alpha: 0.8),
                             ),
                           ),
                         ],
@@ -181,7 +187,7 @@ class IslamicHeaderCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.gold.withOpacity(0.3),
+                            color: AppColors.gold.withValues(alpha: 0.3),
                             blurRadius: 8,
                             offset: const Offset(0, 3),
                           ),
@@ -202,11 +208,11 @@ class IslamicHeaderCard extends StatelessWidget {
                                     style: GoogleFonts.cairo(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
-                                      color: AppColors.primaryDark.withOpacity(0.8),
+                                      color: AppColors.primaryDark.withValues(alpha: 0.8),
                                     ),
                                   ),
                                   Text(
-                                    'سورة $surahName • آية $bookmarkAyahNumber',
+                                    'سورة $surahName • آية ${ArabicUtils.toArabicDigits(bookmarkAyahNumber)}',
                                     style: GoogleFonts.cairo(
                                       fontSize: 14,
                                       fontWeight: FontWeight.bold,

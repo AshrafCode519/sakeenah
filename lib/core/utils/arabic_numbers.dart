@@ -34,6 +34,22 @@ class ArabicUtils {
     return buffer.toString();
   }
 
+  /// Strips Arabic diacritics/tashkeel and normalizes Alef, Ta Marbuta, and Alef Maksura for search.
+  static String normalizeArabic(String input) {
+    final stripped = input.replaceAll(
+      RegExp(r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED]'),
+      '',
+    );
+    return stripped
+        .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي')
+        .replaceAll('ؤ', 'و')
+        .replaceAll('ئ', 'ي')
+        .trim()
+        .toLowerCase();
+  }
+
   /// Formats Ayah number inside decorative Islamic brackets ﴿ ١ ﴾
   static String formatAyahNumber(int number) {
     return '﴿${toArabicDigits(number)}﴾';

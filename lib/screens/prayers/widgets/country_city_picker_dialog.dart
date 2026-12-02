@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/islamic_patterns.dart';
+import '../../../core/utils/arabic_numbers.dart';
 import '../../../data/locations_data.dart';
 import '../../../models/location_model.dart';
 import '../../../core/services/storage_service.dart';
@@ -34,12 +35,17 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final countries = LocationsData.availableCountries;
-    final locations = LocationsData.getLocationsForCountry(_selectedCountry).where((loc) {
-      if (_searchQuery.isEmpty) return true;
-      final q = _searchQuery.toLowerCase();
-      final cityMatch = loc.city.toLowerCase().contains(q);
-      final govMatch = (loc.governorate ?? '').toLowerCase().contains(q);
-      final countryMatch = loc.country.toLowerCase().contains(q);
+    final normalizedQuery = ArabicUtils.normalizeArabic(_searchQuery);
+    final isSearching = normalizedQuery.isNotEmpty;
+    final baseList = isSearching
+        ? LocationsData.allLocations
+        : LocationsData.getLocationsForCountry(_selectedCountry);
+
+    final locations = baseList.where((loc) {
+      if (!isSearching) return true;
+      final cityMatch = ArabicUtils.normalizeArabic(loc.city).contains(normalizedQuery);
+      final govMatch = ArabicUtils.normalizeArabic(loc.governorate ?? '').contains(normalizedQuery);
+      final countryMatch = ArabicUtils.normalizeArabic(loc.country).contains(normalizedQuery);
       return cityMatch || govMatch || countryMatch;
     }).toList();
 
@@ -96,11 +102,11 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: AppColors.gold.withOpacity(0.3)),
+                  borderSide: BorderSide(color: AppColors.gold.withValues(alpha: 0.3)),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: AppColors.gold.withOpacity(0.2)),
+                  borderSide: BorderSide(color: AppColors.gold.withValues(alpha: 0.2)),
                 ),
               ),
             ),
@@ -112,7 +118,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: countries.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
                   final country = countries[index];
                   final isSelected = country == _selectedCountry;
@@ -144,9 +150,9 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                 margin: const EdgeInsets.symmetric(vertical: 4),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppColors.gold.withOpacity(isDark ? 0.12 : 0.08),
+                  color: AppColors.gold.withValues(alpha: isDark ? 0.12 : 0.08),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.gold.withOpacity(0.25)),
+                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.25)),
                 ),
                 child: Row(
                   children: [
@@ -181,15 +187,14 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                     )
                   : ListView.separated(
                       itemCount: locations.length,
-                      separatorBuilder: (_, __) => Divider(
+                      separatorBuilder: (_, _) => Divider(
                         height: 1,
-                        color: isDark ? Colors.white10 : Colors.black.withOpacity(0.06),
+                        color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
                       ),
                       itemBuilder: (context, index) {
                         final loc = locations[index];
                         final isCurrent = loc.country == widget.currentLocation.country &&
-                            (loc.city == widget.currentLocation.city ||
-                             (loc.governorate != null && loc.governorate == widget.currentLocation.governorate));
+                            loc.city == widget.currentLocation.city;
 
                         return ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -198,8 +203,8 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                             height: 36,
                             decoration: BoxDecoration(
                               color: isCurrent
-                                  ? AppColors.success.withOpacity(0.15)
-                                  : AppColors.gold.withOpacity(0.1),
+                                  ? AppColors.success.withValues(alpha: 0.15)
+                                  : AppColors.gold.withValues(alpha: 0.1),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
@@ -209,7 +214,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                             ),
                           ),
                           title: Text(
-                            loc.shortDisplayName,
+                            isSearching ? loc.displayName : loc.shortDisplayName,
                             style: GoogleFonts.cairo(
                               fontSize: 14.5,
                               fontWeight: isCurrent ? FontWeight.bold : FontWeight.w600,
@@ -224,9 +229,9 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                               ? Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: AppColors.success.withOpacity(0.15),
+                                    color: AppColors.success.withValues(alpha: 0.15),
                                     borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: AppColors.success.withOpacity(0.3)),
+                                    border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
                                   ),
                                   child: Text(
                                     'المحددة حالياً',

@@ -32,7 +32,7 @@ class SurahReaderScreen extends StatefulWidget {
 
 class _SurahReaderScreenState extends State<SurahReaderScreen> {
   int _currentPage = 1;
-  late PageController _pageController;
+  PageController? _pageController;
   bool _isLoading = true;
   bool _isMushafPageView = true;
 
@@ -44,8 +44,9 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
   final QuranAudioService _audioService = QuranAudioService();
 
-  // For card view mode fallback
+  // For card view mode
   List<AyahModel> _cardModeAyahs = [];
+  int _loadedCardSurah = 0;
 
   @override
   void initState() {
@@ -57,7 +58,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
   @override
   void dispose() {
     _audioService.currentAyahPlaying.removeListener(_onAudioAyahChanged);
-    _pageController.dispose();
+    _pageController?.dispose();
     super.dispose();
   }
 
@@ -80,15 +81,16 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     }
 
     _currentPage = targetPage.clamp(1, 604);
+    if (!mounted) return;
     _pageController = PageController(initialPage: _currentPage - 1);
+    storage.markQuranPageRead(_currentPage);
 
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-      });
-    }
+    setState(() {
+      _isLoading = false;
+    });
 
-    _loadCardModeAyahs();
+    final initialSurah = Quran15LinesService.instance.getSurahForPage(_currentPage);
+    _loadCardModeAyahs(initialSurah.number);
   }
 
   int _findPageForAyah(int surahNum, int ayahNum) {
@@ -122,8 +124,13 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     });
 
     StorageService.getInstance().then((storage) {
-      storage.addDailyQuranPage();
+      storage.markQuranPageRead(newPage);
     });
+
+    final activeSurah = Quran15LinesService.instance.getSurahForPage(newPage);
+    if (activeSurah.number != _loadedCardSurah) {
+      _loadCardModeAyahs(activeSurah.number);
+    }
   }
 
   void _onAyahSelected(AyahModel ayah) {
@@ -138,8 +145,9 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
   }
 
   void _goToNextPage() {
-    if (_currentPage < 604 && _pageController.hasClients) {
-      _pageController.nextPage(
+    final controller = _pageController;
+    if (_currentPage < 604 && controller != null && controller.hasClients) {
+      controller.nextPage(
         duration: const Duration(milliseconds: 320),
         curve: Curves.easeInOut,
       );
@@ -147,8 +155,9 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
   }
 
   void _goToPreviousPage() {
-    if (_currentPage > 1 && _pageController.hasClients) {
-      _pageController.previousPage(
+    final controller = _pageController;
+    if (_currentPage > 1 && controller != null && controller.hasClients) {
+      controller.previousPage(
         duration: const Duration(milliseconds: 320),
         curve: Curves.easeInOut,
       );
@@ -157,23 +166,25 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
   void _jumpToPage(int page) {
     final clamped = page.clamp(1, 604);
-    if (_pageController.hasClients) {
-      _pageController.jumpToPage(clamped - 1);
+    final controller = _pageController;
+    if (controller != null && controller.hasClients) {
+      controller.jumpToPage(clamped - 1);
     }
     setState(() {
       _currentPage = clamped;
       _selectedAyah = null;
     });
+    final activeSurah = Quran15LinesService.instance.getSurahForPage(clamped);
+    if (activeSurah.number != _loadedCardSurah) {
+      _loadCardModeAyahs(activeSurah.number);
+    }
   }
 
   void _playRecitation(AyahModel ayah) {
     if (_activePlayingAyah == ayah.number) {
       _audioService.stop();
     } else {
-      _audioService.playAyahAudio(
-        globalAyahNumber: ayah.number,
-        customUrl: ayah.audioUrl,
-      );
+      _audioService.playAyahAudio(globalAyahNumber: ayah.number);
     }
   }
 
@@ -206,7 +217,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'تم حفظ الفاصلة عند الآية () صفحة () بنجاح',
+          'تم حفظ الفاصلة عند الآية ${ArabicUtils.toArabicDigits(ayah.numberInSurah)} صفحة ${ArabicUtils.toArabicDigits(_currentPage)} بنجاح',
           style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
         ),
         backgroundColor: AppColors.primary,
@@ -234,7 +245,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
       orElse: () => widget.surah,
     );
     Clipboard.setData(ClipboardData(
-      text: '﴿' + ayah.text + '﴾ [سورة ' + surah.name + ': ' + ayah.numberInSurah.toString() + ']',
+      text: '﴿${ayah.text}﴾ [سورة ${surah.name}: ${ArabicUtils.toArabicDigits(ayah.numberInSurah)}]',
     ));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -261,20 +272,25 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     );
   }
 
-  Future<void> _loadCardModeAyahs() async {
-    final cached = QuranData.builtInSurahs[widget.surah.number];
-    if (cached != null && cached.isNotEmpty) {
-      if (mounted) {
-        setState(() {
-          _cardModeAyahs = cached;
-        });
-      }
-      return;
+  Future<void> _loadCardModeAyahs([int? targetSurahNumber]) async {
+    final surahNum = targetSurahNumber ??
+        Quran15LinesService.instance.getSurahForPage(_currentPage).number;
+    _loadedCardSurah = surahNum;
+
+    final offlineAyahs = Quran15LinesService.instance.getSurahAyahsOffline(surahNum);
+    if (offlineAyahs.isNotEmpty && mounted) {
+      setState(() {
+        _cardModeAyahs = offlineAyahs;
+      });
     }
+
+    final needsTafseerOrText = offlineAyahs.isEmpty ||
+        offlineAyahs.any((a) => a.tafseer == null || a.tafseer!.isEmpty);
+    if (!needsTafseerOrText) return;
 
     try {
       final url = Uri.parse(
-          'https://api.alquran.cloud/v1/surah/${widget.surah.number}/editions/quran-uthmani,ar.muyassar');
+          'https://api.alquran.cloud/v1/surah/$surahNum/editions/quran-uthmani,ar.muyassar');
       final response = await http.get(url).timeout(const Duration(seconds: 12));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -286,20 +302,22 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
         for (int i = 0; i < uthmaniAyahs.length; i++) {
           final u = uthmaniAyahs[i];
           final t = tafseerAyahs[i];
+          final globalNum = u['number'] as int;
+          final tafseerText = t['text'] as String;
+          Quran15LinesService.cacheTafseer(globalNum, tafseerText);
+
           fetchedList.add(AyahModel(
-            number: u['number'] as int,
+            number: globalNum,
             numberInSurah: u['numberInSurah'] as int,
-            surahNumber: widget.surah.number,
+            surahNumber: surahNum,
             juz: u['juz'] as int? ?? 1,
             page: u['page'] as int? ?? 1,
             text: u['text'] as String,
-            tafseer: t['text'] as String,
-            audioUrl:
-                'https://cdn.islamic.network/quran/audio/128/ar.alafasy/${u['number']}.mp3',
+            tafseer: tafseerText,
           ));
         }
 
-        if (mounted) {
+        if (mounted && _loadedCardSurah == surahNum) {
           setState(() {
             _cardModeAyahs = fetchedList;
           });
@@ -357,23 +375,25 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
             color: _bookmarkPageNumber == _currentPage ? Colors.amber : null,
             tooltip: 'حفظ الفاصلة عند هذه الصفحة',
             onPressed: () {
-              final activeSurah = currentSurah.number;
+              final startCoord = Quran15LinesService.pageStarts[(_currentPage - 1).clamp(0, 603)];
+              final activeSurah = startCoord[0];
+              final activeAyah = startCoord[1];
               StorageService.getInstance().then((storage) {
                 storage.saveBookmark(
                   surah: activeSurah,
-                  ayah: 1,
+                  ayah: activeAyah,
                   page: _currentPage,
                 );
                 if (!mounted) return;
                 setState(() {
                   _bookmarkPageNumber = _currentPage;
                   _bookmarkSurahNumber = activeSurah;
-                  _bookmarkAyahNumber = 1;
+                  _bookmarkAyahNumber = activeAyah;
                 });
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      'تم حفظ الفاصلة عند صفحة ${ArabicUtils.toArabicDigits(_currentPage)}',
+                      'تم حفظ الفاصلة عند صفحة ${ArabicUtils.toArabicDigits(_currentPage)} (آية ${ArabicUtils.toArabicDigits(activeAyah)})',
                       style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
                     ),
                     backgroundColor: AppColors.primary,
@@ -394,17 +414,20 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                 _isMushafPageView = !_isMushafPageView;
                 _selectedAyah = null;
               });
+              if (!_isMushafPageView && _loadedCardSurah != currentSurah.number) {
+                _loadCardModeAyahs(currentSurah.number);
+              }
             },
           ),
         ],
       ),
-      body: _isLoading
+      body: (_isLoading || _pageController == null)
           ? const Center(child: CircularProgressIndicator(color: AppColors.gold))
           : Stack(
               children: [
                 _isMushafPageView
                     ? PageView.builder(
-                        controller: _pageController,
+                        controller: _pageController!,
                         itemCount: 604,
                         onPageChanged: _onPageChanged,
                         itemBuilder: (context, index) {
@@ -477,20 +500,20 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: isPlaying
-                      ? AppColors.gold.withOpacity(0.28)
+                      ? AppColors.gold.withValues(alpha: 0.28)
                       : isSelected
-                          ? AppColors.gold.withOpacity(0.18)
+                          ? AppColors.gold.withValues(alpha: 0.18)
                           : (isDark ? AppColors.darkSurface : Colors.white),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: (isPlaying || isSelected)
                         ? AppColors.gold
-                        : AppColors.gold.withOpacity(0.25),
+                        : AppColors.gold.withValues(alpha: 0.25),
                     width: (isPlaying || isSelected) ? 1.8 : 1.0,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+                      color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),
@@ -506,9 +529,9 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(
-                            color: AppColors.gold.withOpacity(isDark ? 0.2 : 0.12),
+                            color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.12),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.gold.withOpacity(0.35)),
+                            border: Border.all(color: AppColors.gold.withValues(alpha: 0.35)),
                           ),
                           child: Text(
                             'آية ${ArabicUtils.toArabicDigits(ayah.numberInSurah)}',
@@ -525,7 +548,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                             IconButton(
                               icon: Icon(
                                 isPlaying ? Icons.stop_circle_rounded : Icons.play_circle_fill_rounded,
-                                color: isPlaying ? AppColors.gold : AppColors.primary,
+                                color: isPlaying ? AppColors.gold : (isDark ? AppColors.goldLight : AppColors.primary),
                                 size: 22,
                               ),
                               tooltip: isPlaying ? 'إيقاف التلاوة' : 'استماع للآية',
@@ -564,7 +587,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                         decoration: BoxDecoration(
                           color: isDark ? Colors.black26 : const Color(0xFFFAF7EE),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.gold.withOpacity(0.18)),
+                          border: Border.all(color: AppColors.gold.withValues(alpha: 0.18)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -654,7 +677,7 @@ class _QuickJumpSheetState extends State<_QuickJumpSheet> with SingleTickerProvi
               width: 44,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.grey.withOpacity(0.4),
+                color: Colors.grey.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -695,12 +718,18 @@ class _QuickJumpSheetState extends State<_QuickJumpSheet> with SingleTickerProvi
                         itemCount: QuranData.allSurahs.length,
                         itemBuilder: (context, idx) {
                           final surah = QuranData.allSurahs[idx];
-                          if (_search.isNotEmpty && !surah.name.contains(_search)) {
-                            return const SizedBox.shrink();
+                          final normalizedQuery = ArabicUtils.normalizeArabic(_search);
+                          if (normalizedQuery.isNotEmpty) {
+                            final matchesName = ArabicUtils.normalizeArabic(surah.name).contains(normalizedQuery);
+                            final matchesEng = surah.englishName.toLowerCase().contains(normalizedQuery);
+                            final matchesNum = surah.number.toString() == normalizedQuery;
+                            if (!matchesName && !matchesEng && !matchesNum) {
+                              return const SizedBox.shrink();
+                            }
                           }
                           return ListTile(
                             leading: CircleAvatar(
-                              backgroundColor: AppColors.gold.withOpacity(0.15),
+                              backgroundColor: AppColors.gold.withValues(alpha: 0.15),
                               child: Text(
                                 ArabicUtils.toArabicDigits(surah.number),
                                 style: GoogleFonts.cairo(
@@ -734,10 +763,10 @@ class _QuickJumpSheetState extends State<_QuickJumpSheet> with SingleTickerProvi
                   itemCount: 30,
                   itemBuilder: (context, idx) {
                     final juzNum = idx + 1;
-                    final startPage = (juzNum == 1) ? 1 : ((juzNum - 1) * 20 + 2);
+                    final startPage = Quran15LinesService.juzStartPages[idx];
                     return ListTile(
                       leading: CircleAvatar(
-                        backgroundColor: AppColors.gold.withOpacity(0.15),
+                        backgroundColor: AppColors.gold.withValues(alpha: 0.15),
                         child: Text(
                           ArabicUtils.toArabicDigits(juzNum),
                           style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
@@ -776,10 +805,10 @@ class _QuickJumpSheetState extends State<_QuickJumpSheet> with SingleTickerProvi
                         decoration: BoxDecoration(
                           color: isCurrent
                               ? AppColors.gold
-                              : AppColors.gold.withOpacity(isDark ? 0.15 : 0.08),
+                              : AppColors.gold.withValues(alpha: isDark ? 0.15 : 0.08),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: isCurrent ? AppColors.goldDark : AppColors.gold.withOpacity(0.3),
+                            color: isCurrent ? AppColors.goldDark : AppColors.gold.withValues(alpha: 0.3),
                           ),
                         ),
                         child: Text(

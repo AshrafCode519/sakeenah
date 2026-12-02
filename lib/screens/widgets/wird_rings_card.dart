@@ -9,6 +9,10 @@ class WirdRingsCard extends StatelessWidget {
   final int quranPages;
   final int tasbihCount;
   final VoidCallback? onRefresh;
+  final VoidCallback? onMorningTap;
+  final VoidCallback? onEveningTap;
+  final VoidCallback? onQuranTap;
+  final VoidCallback? onTasbihTap;
 
   const WirdRingsCard({
     super.key,
@@ -17,6 +21,10 @@ class WirdRingsCard extends StatelessWidget {
     required this.quranPages,
     required this.tasbihCount,
     this.onRefresh,
+    this.onMorningTap,
+    this.onEveningTap,
+    this.onQuranTap,
+    this.onTasbihTap,
   });
 
   @override
@@ -37,12 +45,12 @@ class WirdRingsCard extends StatelessWidget {
         color: isDark ? AppColors.darkCard : Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: AppColors.gold.withOpacity(0.3),
+          color: AppColors.gold.withValues(alpha: 0.3),
           width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: isDark ? Colors.black38 : AppColors.primary.withOpacity(0.06),
+            color: isDark ? Colors.black38 : AppColors.primary.withValues(alpha: 0.06),
             blurRadius: 16,
             offset: const Offset(0, 4),
           ),
@@ -59,7 +67,7 @@ class WirdRingsCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.gold.withOpacity(0.15),
+                      color: AppColors.gold.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(Icons.incomplete_circle_rounded, color: AppColors.gold, size: 22),
@@ -78,12 +86,12 @@ class WirdRingsCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: AppColors.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
                 ),
                 child: Text(
-                  '${(progress * 100).round()}% مكتمل',
+                  '${ArabicUtils.toArabicDigits((progress * 100).round())}% مكتمل',
                   style: GoogleFonts.cairo(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -102,31 +110,39 @@ class WirdRingsCard extends StatelessWidget {
                 context,
                 title: 'أذكار الصباح',
                 isDone: morningDone,
+                progressValue: morningDone ? 1.0 : 0.0,
                 icon: Icons.wb_sunny_rounded,
                 color: Colors.amber,
+                onTap: onMorningTap,
               ),
               _buildWirdItem(
                 context,
                 title: 'أذكار المساء',
                 isDone: eveningDone,
+                progressValue: eveningDone ? 1.0 : 0.0,
                 icon: Icons.nightlight_round,
                 color: Colors.indigoAccent,
+                onTap: onEveningTap,
               ),
               _buildWirdItem(
                 context,
                 title: 'ورد القرآن',
                 subtitle: '${ArabicUtils.toArabicDigits(quranPages)} / ٤ ص',
                 isDone: quranPages >= 4,
+                progressValue: (quranPages / 4).clamp(0.0, 1.0),
                 icon: Icons.menu_book_rounded,
                 color: AppColors.primaryAccent,
+                onTap: onQuranTap,
               ),
               _buildWirdItem(
                 context,
                 title: 'التسبيح',
                 subtitle: '${ArabicUtils.toArabicDigits(tasbihCount)} / ١٠٠',
                 isDone: tasbihCount >= 100,
+                progressValue: (tasbihCount / 100).clamp(0.0, 1.0),
                 icon: Icons.fingerprint_rounded,
                 color: AppColors.gold,
+                onTap: onTasbihTap,
               ),
             ],
           ),
@@ -140,60 +156,69 @@ class WirdRingsCard extends StatelessWidget {
     required String title,
     String? subtitle,
     required bool isDone,
+    required double progressValue,
     required IconData icon,
     required Color color,
+    VoidCallback? onTap,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      children: [
-        Stack(
-          alignment: Alignment.center,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Column(
           children: [
-            SizedBox(
-              width: 54,
-              height: 54,
-              child: CircularProgressIndicator(
-                value: isDone ? 1.0 : (subtitle != null ? 0.4 : 0.0),
-                strokeWidth: 3.5,
-                backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  isDone ? AppColors.success : color,
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  width: 54,
+                  height: 54,
+                  child: CircularProgressIndicator(
+                    value: progressValue,
+                    strokeWidth: 3.5,
+                    backgroundColor: isDark ? Colors.white10 : Colors.black12,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      isDone ? AppColors.success : color,
+                    ),
+                  ),
+                ),
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: (isDone ? AppColors.success : color).withValues(alpha: 0.15),
+                  ),
+                  child: Icon(
+                    isDone ? Icons.check_rounded : icon,
+                    size: 20,
+                    color: isDone ? AppColors.success : color,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: GoogleFonts.cairo(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white70 : AppColors.textDark,
+              ),
+            ),
+            if (subtitle != null)
+              Text(
+                subtitle,
+                style: GoogleFonts.cairo(
+                  fontSize: 10,
+                  color: AppColors.textMuted,
                 ),
               ),
-            ),
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: (isDone ? AppColors.success : color).withOpacity(0.15),
-              ),
-              child: Icon(
-                isDone ? Icons.check_rounded : icon,
-                size: 20,
-                color: isDone ? AppColors.success : color,
-              ),
-            ),
           ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          title,
-          style: GoogleFonts.cairo(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: isDark ? Colors.white70 : AppColors.textDark,
-          ),
-        ),
-        if (subtitle != null)
-          Text(
-            subtitle,
-            style: GoogleFonts.cairo(
-              fontSize: 10,
-              color: AppColors.textMuted,
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

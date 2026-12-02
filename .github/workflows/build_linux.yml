@@ -37,6 +37,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Analyze & Run Tests
+        run: |
+          flutter analyze
+          flutter test
+
       - name: Build Linux Desktop Release
         run: flutter build linux --release
 

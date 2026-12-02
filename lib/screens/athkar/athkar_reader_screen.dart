@@ -28,7 +28,47 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
   @override
   void initState() {
     super.initState();
-    _list = widget.athkarList;
+    _list = widget.athkarList
+        .map((d) => DhikrModel(
+              id: d.id,
+              category: d.category,
+              categoryArabic: d.categoryArabic,
+              text: d.text,
+              targetCount: d.targetCount,
+              currentCount: d.currentCount,
+              benefit: d.benefit,
+              source: d.source,
+            ))
+        .toList();
+    _loadProgress();
+  }
+
+  Future<void> _loadProgress() async {
+    final storage = await StorageService.getInstance();
+    final saved = storage.getAthkarProgress(widget.categoryKey);
+    if (!mounted || saved.isEmpty) return;
+    setState(() {
+      for (final d in _list) {
+        final count = saved[d.id];
+        if (count != null) {
+          d.currentCount = count.clamp(0, d.targetCount);
+        }
+      }
+    });
+  }
+
+  Future<void> _persistProgress() async {
+    final storage = await StorageService.getInstance();
+    final map = <String, int>{
+      for (final d in _list) d.id: d.currentCount,
+    };
+    await storage.saveAthkarProgress(widget.categoryKey, map);
+    final allDone = _list.every((d) => d.isCompleted);
+    if (widget.categoryKey == 'morning') {
+      await storage.setMorningWirdDone(allDone);
+    } else if (widget.categoryKey == 'evening') {
+      await storage.setEveningWirdDone(allDone);
+    }
   }
 
   void _incrementDhikr(int index) async {
@@ -37,36 +77,31 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
       _list[index].increment();
     });
 
+    await _persistProgress();
+
     // Check if all are completed
     final allDone = _list.every((d) => d.isCompleted);
-    if (allDone) {
-      final storage = await StorageService.getInstance();
-      if (widget.categoryKey == 'morning') {
-        await storage.setMorningWirdDone(true);
-      } else if (widget.categoryKey == 'evening') {
-        await storage.setEveningWirdDone(true);
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'هنيئاً لك! أتممت ${widget.title} وكتب الله لك الأجر والحفظ.',
-              style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
-            ),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
+    if (allDone && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'هنيئاً لك! أتممت ${widget.title} وكتب الله لك الأجر والحفظ.',
+            style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
           ),
-        );
-      }
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
-  void _resetAll() {
+  Future<void> _resetAll() async {
     setState(() {
       for (var d in _list) {
         d.reset();
       }
     });
+    await _persistProgress();
   }
 
   @override
@@ -92,7 +127,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
               color: isDark ? AppColors.darkSurface : Colors.white,
-              border: Border(bottom: BorderSide(color: AppColors.gold.withOpacity(0.2))),
+              border: Border(bottom: BorderSide(color: AppColors.gold.withValues(alpha: 0.2))),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -102,7 +137,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                   style: GoogleFonts.cairo(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
+                    color: isDark ? AppColors.goldLight : AppColors.primary,
                   ),
                 ),
                 SizedBox(
@@ -125,7 +160,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
             child: ListView.separated(
               padding: const EdgeInsets.all(16),
               itemCount: _list.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 14),
+              separatorBuilder: (_, _) => const SizedBox(height: 14),
               itemBuilder: (context, index) {
                 final dhikr = _list[index];
                 return _buildDhikrCard(context, dhikr, index);
@@ -161,7 +196,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
         side: BorderSide(
-          color: isDone ? AppColors.success.withOpacity(0.5) : AppColors.gold.withOpacity(0.25),
+          color: isDone ? AppColors.success.withValues(alpha: 0.5) : AppColors.gold.withValues(alpha: 0.25),
           width: isDone ? 1.5 : 1.0,
         ),
       ),
@@ -175,11 +210,11 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withOpacity(0.03) : Colors.black.withOpacity(0.02),
+                color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.black.withValues(alpha: 0.02),
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
                 border: Border(
                   bottom: BorderSide(
-                    color: isDark ? Colors.white10 : Colors.black.withOpacity(0.06),
+                    color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
                   ),
                 ),
               ),
@@ -188,7 +223,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.12),
+                      color: (isDark ? AppColors.gold : AppColors.primary).withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -196,7 +231,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                       style: GoogleFonts.cairo(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
+                        color: isDark ? AppColors.goldLight : AppColors.primary,
                       ),
                     ),
                   ),
@@ -204,9 +239,9 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: AppColors.gold.withOpacity(0.15),
+                      color: AppColors.gold.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
                     ),
                     child: Text(
                       repeatLabel,
@@ -251,6 +286,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                         setState(() {
                           dhikr.reset();
                         });
+                        _persistProgress();
                       },
                     ),
                   ],
@@ -280,7 +316,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.gold.withOpacity(isDark ? 0.08 : 0.1),
+                        color: AppColors.gold.withValues(alpha: isDark ? 0.08 : 0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Row(
@@ -331,7 +367,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
               padding: const EdgeInsets.symmetric(vertical: 14),
               decoration: BoxDecoration(
                 color: isDone
-                    ? AppColors.success.withOpacity(0.15)
+                    ? AppColors.success.withValues(alpha: 0.15)
                     : AppColors.primary,
                 borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
               ),

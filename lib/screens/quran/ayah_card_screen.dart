@@ -123,10 +123,10 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
               decoration: BoxDecoration(
                 gradient: bgGradient,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: accentColor.withOpacity(0.5), width: 1.5),
+                border: Border.all(color: accentColor.withValues(alpha: 0.5), width: 1.5),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.25),
+                    color: Colors.black.withValues(alpha: 0.25),
                     blurRadius: 20,
                     offset: const Offset(0, 10),
                   ),
@@ -167,9 +167,9 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                             decoration: BoxDecoration(
-                              color: accentColor.withOpacity(0.15),
+                              color: accentColor.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: accentColor.withOpacity(0.3)),
+                              border: Border.all(color: accentColor.withValues(alpha: 0.3)),
                             ),
                             child: Text(
                               'سورة ${widget.surah.name} • آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}',
@@ -197,13 +197,13 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                       const SizedBox(height: 18),
                       // Tafseer if checked
                       if (_includeTafseer && widget.ayah.tafseer != null && widget.ayah.tafseer!.isNotEmpty) ...[
-                        Divider(color: accentColor.withOpacity(0.25), height: 28),
+                        Divider(color: accentColor.withValues(alpha: 0.25), height: 28),
                         Text(
                           widget.ayah.tafseer!,
                           textAlign: TextAlign.center,
                           style: GoogleFonts.cairo(
                             fontSize: 13,
-                            color: textColor.withOpacity(0.85),
+                            color: textColor.withValues(alpha: 0.85),
                             height: 1.6,
                           ),
                         ),
@@ -219,7 +219,7 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                             'تطبيق سَكينة للقرآن الكريم',
                             style: GoogleFonts.cairo(
                               fontSize: 11,
-                              color: accentColor.withOpacity(0.8),
+                              color: accentColor.withValues(alpha: 0.8),
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -248,16 +248,19 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: _cardThemes.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
                   final theme = _cardThemes[index];
                   final isSelected = index == _selectedThemeIndex;
+                  final isDark = Theme.of(context).brightness == Brightness.dark;
                   return ChoiceChip(
                     label: Text(
                       theme['name'] as String,
                       style: GoogleFonts.cairo(
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        color: isSelected ? Colors.white : AppColors.textDark,
+                        color: isSelected
+                            ? Colors.white
+                            : (isDark ? Colors.white70 : AppColors.textDark),
                       ),
                     ),
                     selected: isSelected,
@@ -276,7 +279,7 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
             SwitchListTile(
               title: Text('تضمين التفسير الميسر', style: GoogleFonts.cairo(fontWeight: FontWeight.w600)),
               value: _includeTafseer,
-              activeColor: AppColors.primary,
+              activeThumbColor: AppColors.primary,
               onChanged: (val) {
                 setState(() {
                   _includeTafseer = val;

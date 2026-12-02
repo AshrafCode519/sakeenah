@@ -9,7 +9,7 @@ import '../../../models/surah_model.dart';
 import '../../../models/ayah_model.dart';
 
 /// 15-Line Madani Mushaf Page View (مصحف الـ 15 سطر المنظم والمتقن على طريقة مصحف المدينة وتطبيق آية)
-class AyahMushafView extends StatelessWidget {
+class AyahMushafView extends StatefulWidget {
   final int pageNumber;
   final int? selectedAyahNumberInSurah;
   final int? selectedSurahNumber;
@@ -38,13 +38,40 @@ class AyahMushafView extends StatelessWidget {
   });
 
   @override
+  State<AyahMushafView> createState() => _AyahMushafViewState();
+}
+
+class _AyahMushafViewState extends State<AyahMushafView> {
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer _createRecognizer(VoidCallback onTap) {
+    final recognizer = TapGestureRecognizer()..onTap = onTap;
+    _recognizers.add(recognizer);
+    return recognizer;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    _disposeRecognizers();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final service = Quran15LinesService.instance;
-    final lines = service.parsePage(pageNumber);
-    final primarySurah = service.getSurahForPage(pageNumber);
-    final juzNumber = Quran15LinesService.getJuzForPage(pageNumber);
-    final hizbNumber = Quran15LinesService.getHizbForPage(pageNumber);
+    final lines = service.parsePage(widget.pageNumber);
+    final primarySurah = service.getSurahForPage(widget.pageNumber);
+    final juzNumber = Quran15LinesService.getJuzForPage(widget.pageNumber);
+    final hizbNumber = Quran15LinesService.getHizbForPage(widget.pageNumber);
 
     return Center(
       child: ConstrainedBox(
@@ -107,12 +134,12 @@ class AyahMushafView extends StatelessWidget {
                   color: isDark ? const Color(0xFF131A16) : const Color(0xFFFDFBF7),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: AppColors.gold.withOpacity(isDark ? 0.65 : 0.8),
+                    color: AppColors.gold.withValues(alpha: isDark ? 0.65 : 0.8),
                     width: 2.0,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(isDark ? 0.5 : 0.09),
+                      color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.09),
                       blurRadius: 18,
                       offset: const Offset(0, 4),
                     ),
@@ -124,7 +151,7 @@ class AyahMushafView extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: AppColors.gold.withOpacity(isDark ? 0.35 : 0.45),
+                      color: AppColors.gold.withValues(alpha: isDark ? 0.35 : 0.45),
                       width: 1.0,
                     ),
                   ),
@@ -134,7 +161,7 @@ class AyahMushafView extends StatelessWidget {
                         )
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: _buildPageLines(context, lines, pageNumber, isDark),
+                          children: _buildPageLines(context, lines, widget.pageNumber, isDark),
                         ),
                 ),
               ),
@@ -148,7 +175,7 @@ class AyahMushafView extends StatelessWidget {
                 children: [
                   // زر السابقة (في اليمين لاتجاه القراءة العربي)
                   TextButton.icon(
-                    onPressed: hasPreviousPage ? onPreviousPage : null,
+                    onPressed: widget.hasPreviousPage ? widget.onPreviousPage : null,
                     icon: const Icon(Icons.arrow_forward_ios_rounded, size: 13),
                     label: Text(
                       'السابقة',
@@ -157,7 +184,7 @@ class AyahMushafView extends StatelessWidget {
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.gold,
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      disabledForegroundColor: Colors.grey.withOpacity(0.3),
+                      disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
                     ),
                   ),
 
@@ -165,12 +192,12 @@ class AyahMushafView extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 3),
                     decoration: BoxDecoration(
-                      color: AppColors.gold.withOpacity(isDark ? 0.2 : 0.12),
+                      color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.12),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.gold.withOpacity(0.4)),
+                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
                     ),
                     child: Text(
-                      '— ${ArabicUtils.toArabicDigits(pageNumber)} —',
+                      '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
                       style: GoogleFonts.cairo(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -181,7 +208,7 @@ class AyahMushafView extends StatelessWidget {
 
                   // زر التالية (في اليسار لاتجاه القراءة العربي)
                   TextButton.icon(
-                    onPressed: hasNextPage ? onNextPage : null,
+                    onPressed: widget.hasNextPage ? widget.onNextPage : null,
                     label: Text(
                       'التالية',
                       style: GoogleFonts.cairo(fontSize: 12, fontWeight: FontWeight.bold),
@@ -190,7 +217,7 @@ class AyahMushafView extends StatelessWidget {
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.gold,
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      disabledForegroundColor: Colors.grey.withOpacity(0.3),
+                      disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
                     ),
                   ),
                 ],
@@ -287,12 +314,12 @@ class AyahMushafView extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: AppColors.gold.withOpacity(0.8),
+          color: AppColors.gold.withValues(alpha: 0.8),
           width: 1.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.gold.withOpacity(isDark ? 0.15 : 0.08),
+            color: AppColors.gold.withValues(alpha: isDark ? 0.15 : 0.08),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -353,9 +380,9 @@ class AyahMushafView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
                 decoration: BoxDecoration(
-                  color: AppColors.gold.withOpacity(isDark ? 0.18 : 0.12),
+                  color: AppColors.gold.withValues(alpha: isDark ? 0.18 : 0.12),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.gold.withOpacity(0.35), width: 0.8),
+                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.35), width: 0.8),
                 ),
                 child: Text(
                   subtitle,
@@ -383,7 +410,7 @@ class AyahMushafView extends StatelessWidget {
           gradient: LinearGradient(
             colors: [
               Colors.transparent,
-              AppColors.gold.withOpacity(isDark ? 0.35 : 0.5),
+              AppColors.gold.withValues(alpha: isDark ? 0.35 : 0.5),
               Colors.transparent,
             ],
           ),
@@ -412,12 +439,12 @@ class AyahMushafView extends StatelessWidget {
         ),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: AppColors.gold.withOpacity(0.85),
+          color: AppColors.gold.withValues(alpha: 0.85),
           width: 1.3,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.gold.withOpacity(isDark ? 0.2 : 0.08),
+            color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.08),
             blurRadius: 4,
             offset: const Offset(0, 1),
           ),
@@ -451,7 +478,7 @@ class AyahMushafView extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                     decoration: BoxDecoration(
-                      color: AppColors.gold.withOpacity(isDark ? 0.2 : 0.15),
+                      color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.15),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -490,7 +517,7 @@ class AyahMushafView extends StatelessWidget {
             Text(
               '۞  ',
               style: TextStyle(
-                color: AppColors.gold.withOpacity(0.7),
+                color: AppColors.gold.withValues(alpha: 0.7),
                 fontSize: 11,
               ),
             ),
@@ -506,7 +533,7 @@ class AyahMushafView extends StatelessWidget {
             Text(
               '  ۞',
               style: TextStyle(
-                color: AppColors.gold.withOpacity(0.7),
+                color: AppColors.gold.withValues(alpha: 0.7),
                 fontSize: 11,
               ),
             ),
@@ -528,17 +555,21 @@ class AyahMushafView extends StatelessWidget {
     final markerFontSize = isFrontispiecePage ? 18.0 : 16.5;
 
     for (final seg in lineData.segments) {
-      final isSelected = (selectedSurahNumber == null || selectedSurahNumber == seg.surahNumber) &&
-          selectedAyahNumberInSurah == seg.ayahNumberInSurah;
-      final isPlaying = playingAyahGlobalNumber == seg.globalAyahNumber;
+      final isSelected = (widget.selectedSurahNumber == null || widget.selectedSurahNumber == seg.surahNumber) &&
+          widget.selectedAyahNumberInSurah == seg.ayahNumberInSurah;
+      final isPlaying = widget.playingAyahGlobalNumber == seg.globalAyahNumber;
+      final isBookmarked = widget.bookmarkSurahNumber == seg.surahNumber &&
+          widget.bookmarkAyahNumberInSurah == seg.ayahNumberInSurah;
 
       Color? bgColor;
       if (isPlaying) {
-        bgColor = AppColors.gold.withOpacity(0.4);
+        bgColor = AppColors.gold.withValues(alpha: 0.4);
       } else if (isSelected) {
         bgColor = isDark
-            ? AppColors.gold.withOpacity(0.25)
+            ? AppColors.gold.withValues(alpha: 0.25)
             : const Color(0xFFEADBBE); // Warm parchment highlight like Ayah app
+      } else if (isBookmarked) {
+        bgColor = AppColors.primaryAccent.withValues(alpha: isDark ? 0.18 : 0.12);
       }
 
       if (seg.isVerseMarker) {
@@ -550,12 +581,14 @@ class AyahMushafView extends StatelessWidget {
             style: GoogleFonts.amiri(
               fontSize: markerFontSize,
               fontWeight: FontWeight.bold,
-              color: isSelected
-                  ? (isDark ? AppColors.goldLight : AppColors.primary)
-                  : (isDark ? AppColors.goldLight : AppColors.goldDark),
+              color: isBookmarked
+                  ? Colors.redAccent
+                  : isSelected
+                      ? (isDark ? AppColors.goldLight : AppColors.primary)
+                      : (isDark ? AppColors.goldLight : AppColors.goldDark),
               backgroundColor: bgColor,
             ),
-            recognizer: TapGestureRecognizer()..onTap = () => _triggerAyahSelect(seg),
+            recognizer: _createRecognizer(() => _triggerAyahSelect(seg)),
           ),
         );
       } else {
@@ -570,7 +603,7 @@ class AyahMushafView extends StatelessWidget {
               backgroundColor: bgColor,
               letterSpacing: isFrontispiecePage ? 0.35 : 0.2,
             ),
-            recognizer: TapGestureRecognizer()..onTap = () => _triggerAyahSelect(seg),
+            recognizer: _createRecognizer(() => _triggerAyahSelect(seg)),
           ),
         );
       }
@@ -592,15 +625,12 @@ class AyahMushafView extends StatelessWidget {
   }
 
   void _triggerAyahSelect(MushafLineSegment seg) {
-    final ayah = AyahModel(
-      number: seg.globalAyahNumber,
-      numberInSurah: seg.ayahNumberInSurah,
+    final ayah = Quran15LinesService.instance.buildAyahModel(
       surahNumber: seg.surahNumber,
-      page: pageNumber,
-      juz: Quran15LinesService.getJuzForPage(pageNumber),
-      text: seg.text,
-      audioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/${seg.globalAyahNumber}.mp3',
+      ayahNumberInSurah: seg.ayahNumberInSurah,
+      pageNumber: widget.pageNumber,
+      fallbackText: seg.isVerseMarker ? '' : seg.text,
     );
-    onAyahSelected(ayah);
+    widget.onAyahSelected(ayah);
   }
 }
