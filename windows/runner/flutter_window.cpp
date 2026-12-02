@@ -164,8 +164,9 @@ bool FlutterWindow::ShowSystemNotification(const std::string& title,
     return false;
   }
 
-  std::wstring wide_title = Utf16FromUtf8(
-      title.empty() ? "\u0633\u064E\u0643\u0650\u064A\u0646\u0629" : title);
+  std::wstring wide_title = title.empty()
+      ? std::wstring(L"\u0633\u064E\u0643\u0650\u064A\u0646\u0629")
+      : Utf16FromUtf8(title);
   std::wstring wide_body = Utf16FromUtf8(body);
 
   tray_nid_.uFlags = NIF_INFO | NIF_TIP;
