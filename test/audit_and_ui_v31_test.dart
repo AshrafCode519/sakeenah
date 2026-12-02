@@ -178,7 +178,7 @@ void main() {
 
       final rawJson = storage.exportBackupJson();
       final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
-      expect(decoded['version'], 2);
+      expect(decoded['backupVersion'], 2);
 
       // Clear local state completely and re-import
       await storage.setUseHanafiAsr(false);
@@ -249,8 +249,10 @@ void main() {
 
     testWidgets('QuranIndexScreen renders 5 tabs including 15 Sajdahs cleanly at 360px', (tester) async {
       await pump360(tester, const QuranIndexScreen());
-      expect(find.text('السجدات (١٥)'), findsOneWidget);
-      await tester.tap(find.text('السجدات (١٥)'));
+      final sajdahTab = find.text('السجدات (١٥)');
+      expect(sajdahTab, findsOneWidget);
+      await tester.ensureVisible(sajdahTab);
+      await tester.tap(sajdahTab);
       await tester.pumpAndSettle();
       expect(find.textContaining('الأعراف'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -336,7 +338,13 @@ void main() {
 
     testWidgets('SettingsScreen & AudioDownloadsScreen fit 360px without overflow', (tester) async {
       await pump360(tester, const SettingsScreen());
-      expect(find.text('المذهب الحنفي لوقت العصر'), findsOneWidget);
+      final hanafiLabel = find.text('المذهب الحنفي لوقت العصر');
+      await tester.scrollUntilVisible(
+        hanafiLabel,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(hanafiLabel, findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await pump360(tester, const AudioDownloadsScreen());

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import '../../core/services/audio_service.dart';
 import '../../core/services/card_exporter.dart';
 import '../../core/services/desktop_window_service.dart';
@@ -162,7 +161,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final jsonStr = storage.exportBackupJson();
     await Clipboard.setData(ClipboardData(text: jsonStr));
 
-    final stamp = DateFormat('yyyyMMdd_HHmm', 'en').format(DateTime.now());
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
     final savedPath = await CardExporter.savePngCard(
       Uint8List.fromList(utf8.encode(jsonStr)),
       'sakeenah_backup_$stamp.json',
@@ -231,7 +232,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return 'الإصدار الحالي: ${ArabicUtils.toArabicDigits(UpdateService.currentVersion)} • اضغط للفحص';
     }
     final dt = DateTime.fromMillisecondsSinceEpoch(_lastUpdateCheckMs);
-    final formatted = DateFormat('yyyy/MM/dd HH:mm', 'en').format(dt);
+    final formatted =
+        '${dt.year}/${dt.month.toString().padLeft(2, '0')}/${dt.day.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
     return 'الإصدار ${ArabicUtils.toArabicDigits(UpdateService.currentVersion)} • آخر فحص: $formatted';
   }
 

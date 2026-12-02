@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_typography.dart';
-import 'package:intl/intl.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/update_service.dart';
 import '../../core/theme/app_colors.dart';
@@ -255,11 +254,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (info.publishedAt != null)
+                      if (info.publishedAt != null) ...[
                         Text(
-                          DateFormat('yyyy/MM/dd', 'en').format(info.publishedAt!.toLocal()),
+                          '${info.publishedAt!.toLocal().year}/${info.publishedAt!.toLocal().month.toString().padLeft(2, '0')}/${info.publishedAt!.toLocal().day.toString().padLeft(2, '0')}',
                           style: AppTypography.cairo(fontSize: 11.5, color: AppColors.textMuted),
                         ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 10),

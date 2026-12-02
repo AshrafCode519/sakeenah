@@ -90,12 +90,12 @@ class TajweedParser {
   static final RegExp _inWordNoonIkhfaRegex = RegExp(
     r'ن(?=[تثجدذزسشصضطظفقك])',
   );
-  // Word ending with bare (unvoweled) Noon or sequential/standard Tanween.
+  // Word ending with bare/sakin Noon or sequential/standard Tanween.
   static final RegExp _noonOrTanweenEndRegex = RegExp(
-    r'(?<![\u064B-\u065F\u0670\u06E2])ن$|[\u064B\u064C]\u06ED[\u0627\u0649]?$|\u064D\u06E2$|[\u064B\u064C\u064D]$|ن[\u0652\u06E1]$',
+    r'ن[\u0652\u06E1]?$|[\u064B\u064C]\u06ED[\u0627\u0649]?$|\u064D\u06E2$|[\u064B\u064C\u064D]$',
   );
-  // Bare Meem at end of word (e.g. هُم بِمُؤْمِنِينَ, قُلُوبِهِم مَّرَضٌ) indicates Ikhfa/Idgham Shafawi.
-  static final RegExp _bareMeemEndRegex = RegExp(r'(?<![\u064B-\u065F\u0670])م$');
+  // Bare or sakin Meem at end of word (e.g. هُم بِمُؤْمِنِينَ, قُلُوبِهِم مَّرَضٌ) indicates Ikhfa/Idgham Shafawi.
+  static final RegExp _bareMeemEndRegex = RegExp(r'م[\u0652\u06E1]?$');
   static final RegExp _diacriticsRegex = RegExp(
     r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u200F]',
   );

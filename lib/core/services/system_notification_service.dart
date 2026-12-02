@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:intl/intl.dart';
 import '../../data/athkar_data.dart';
 import '../../data/locations_data.dart';
 import '../utils/arabic_numbers.dart';
@@ -340,9 +339,9 @@ class SystemNotificationService {
       }
 
       // 2. Prayer entry notifications (Fajr, Dhuhr, Asr, Maghrib, Isha)
+      final dateKey =
+          '${cityNow.year}-${cityNow.month.toString().padLeft(2, '0')}-${cityNow.day.toString().padLeft(2, '0')}';
       if (storage.prayerNotificationsEnabled) {
-        final dateKey = DateFormat('yyyy-MM-dd', 'en').format(cityNow);
-
         for (int i = 0; i < prayers.length; i++) {
           final p = prayers[i];
           if (p.nameEnglish == 'Sunrise') continue;
@@ -366,7 +365,6 @@ class SystemNotificationService {
       }
 
       // 3. Optional Qiyam (last third) and Sunnah fasting reminders
-      final dateKey = DateFormat('yyyy-MM-dd', 'en').format(cityNow);
       if (storage.qiyamReminderEnabled &&
           !storage.wasPrayerNotifiedToday(dateKey, 'Qiyam')) {
         final thirds = PrayerTimesService.computeNightThirds(prayers);

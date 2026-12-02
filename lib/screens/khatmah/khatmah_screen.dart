@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../../core/services/quran_15_lines_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/theme/app_colors.dart';
@@ -314,7 +313,9 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
     final pct = (plan.progressRatio * 100).round();
     final dailyNeeded = plan.dailyPagesRequired();
     final delta = plan.pageDeltaFromSchedule();
-    final endDateStr = DateFormat('yyyy/MM/dd', 'en').format(plan.targetEndDate);
+    final end = plan.targetEndDate;
+    final endDateStr =
+        '${end.year}/${end.month.toString().padLeft(2, '0')}/${end.day.toString().padLeft(2, '0')}';
 
     return Container(
       padding: const EdgeInsets.all(22),

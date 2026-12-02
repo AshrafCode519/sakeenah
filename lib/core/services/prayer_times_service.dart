@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart';
 import '../../models/location_model.dart';
 import '../../data/locations_data.dart';
 import 'storage_service.dart';
@@ -19,7 +18,13 @@ class PrayerTimeItem {
     this.isNext = false,
   });
 
-  String get formattedTime => DateFormat('hh:mm a', 'en').format(time);
+  String get formattedTime {
+    final h12 = time.hour == 0
+        ? 12
+        : (time.hour > 12 ? time.hour - 12 : time.hour);
+    final amPm = time.hour < 12 ? 'AM' : 'PM';
+    return '${h12.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')} $amPm';
+  }
 
   PrayerTimeItem copyWith({bool? isNext, DateTime? time}) {
     return PrayerTimeItem(
@@ -579,9 +584,21 @@ class PrayerTimesService {
     }
   }
 
+  static String _formatYmd(DateTime d) {
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '${d.year}-$m-$day';
+  }
+
+  static String _formatDmy(DateTime d) {
+    final m = d.month.toString().padLeft(2, '0');
+    final day = d.day.toString().padLeft(2, '0');
+    return '$day-$m-${d.year}';
+  }
+
   static String? getVerifiedHijriDateForNow(DateTime date, {int offsetDays = 0}) {
     if (offsetDays == 0) {
-      final dateStr = DateFormat('yyyy-MM-dd', 'en').format(date);
+      final dateStr = _formatYmd(date);
       final apiHijri = _apiHijriDates[dateStr];
       if (apiHijri != null && apiHijri.isNotEmpty) return apiHijri;
     }
@@ -603,7 +620,7 @@ class PrayerTimesService {
     }
 
     final cityNow = nowInLocation(loc);
-    final dateStr = DateFormat('yyyy-MM-dd', 'en').format(cityNow);
+    final dateStr = _formatYmd(cityNow);
     final school = useHanafi ? 1 : 0;
     final methodParam = loc.methodId > 0 ? loc.methodId : 3;
     final cacheKey =
@@ -672,7 +689,7 @@ class PrayerTimesService {
     } catch (_) {}
 
     try {
-      final apiDate = DateFormat('dd-MM-yyyy', 'en').format(cityNow);
+      final apiDate = _formatDmy(cityNow);
       final url = Uri.parse(
         'https://api.aladhan.com/v1/timings/$apiDate?latitude=${loc.latitude}&longitude=${loc.longitude}&method=$methodId&school=$school',
       );

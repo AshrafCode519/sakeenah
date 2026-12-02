@@ -113,7 +113,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
-          tabAlignment: TabAlignment.center,
+          tabAlignment: TabAlignment.start,
           indicatorColor: AppColors.goldLight,
           labelColor: AppColors.goldLight,
           unselectedLabelColor: Colors.white70,
