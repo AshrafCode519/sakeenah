@@ -12,6 +12,7 @@
 namespace {
 
 constexpr UINT kTrayCallbackMessage = WM_APP + 101;
+constexpr UINT kWakeUpExistingInstanceMsg = WM_APP + 102;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT kTrayMenuShow = 2001;
 constexpr UINT kTrayMenuTestNotify = 2002;
@@ -43,11 +44,16 @@ void CopyTruncatedWide(wchar_t* dest, size_t dest_count,
     dest[src.size()] = L'\0';
   } else if (max_chars >= 3) {
     size_t copy_len = max_chars - 3;
+    // Avoid splitting a UTF-16 surrogate pair across truncation boundary.
+    if (copy_len > 0 && src[copy_len - 1] >= 0xD800 &&
+        src[copy_len - 1] <= 0xDBFF) {
+      copy_len--;
+    }
     std::wmemcpy(dest, src.c_str(), copy_len);
     dest[copy_len] = L'.';
     dest[copy_len + 1] = L'.';
     dest[copy_len + 2] = L'.';
-    dest[max_chars] = L'\0';
+    dest[copy_len + 3] = L'\0';
   } else {
     dest[0] = L'\0';
   }
@@ -242,6 +248,30 @@ void FlutterWindow::SetupWindowChannel() {
             }
           }
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "openExternal") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          bool ok = false;
+          if (args) {
+            auto target_it = args->find(flutter::EncodableValue("target"));
+            if (target_it != args->end()) {
+              if (const auto* s = std::get_if<std::string>(&target_it->second)) {
+                const std::wstring wide = Utf16FromUtf8(*s);
+                const bool is_http =
+                    wide.rfind(L"https://", 0) == 0 ||
+                    wide.rfind(L"http://", 0) == 0;
+                const bool is_existing_path =
+                    !wide.empty() &&
+                    ::GetFileAttributesW(wide.c_str()) != INVALID_FILE_ATTRIBUTES;
+                if (is_http || is_existing_path) {
+                  HINSTANCE res = ::ShellExecuteW(
+                      hwnd, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                  ok = reinterpret_cast<INT_PTR>(res) > 32;
+                }
+              }
+            }
+          }
+          result->Success(flutter::EncodableValue(ok));
         } else if (call.method_name() == "showSystemMenu") {
           if (hwnd) {
             HMENU menu = ::GetSystemMenu(hwnd, FALSE);
@@ -263,9 +293,11 @@ void FlutterWindow::SetupWindowChannel() {
               ::EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | MF_ENABLED);
               POINT pt{};
               ::GetCursorPos(&pt);
+              ::SetForegroundWindow(hwnd);
               const BOOL cmd = ::TrackPopupMenu(
                   menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd,
                   nullptr);
+              ::PostMessageW(hwnd, WM_NULL, 0, 0);
               if (cmd > 0) {
                 ::PostMessageW(hwnd, WM_SYSCOMMAND, static_cast<WPARAM>(cmd), 0);
               }
@@ -467,8 +499,21 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
     }
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_ && flutter_controller_->engine()) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
+    case WM_QUERYENDSESSION:
+      force_close_ = true;
+      return TRUE;
+    case WM_ENDSESSION:
+      if (wparam == TRUE) {
+        force_close_ = true;
+      }
+      break;
+    case kWakeUpExistingInstanceMsg:
+      RestoreFromTray();
+      return 0;
     case WM_CLOSE:
       if (minimize_to_tray_ && !force_close_) {
         EnsureTrayIcon();

@@ -76,14 +76,15 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
     );
   }
 
-  void _onTapMasbaha() async {
-    _pulseController.forward().then((_) => _pulseController.reverse());
+  Future<void> _onTapMasbaha() async {
+    _pulseController.forward().then((_) {
+      if (mounted) {
+        _pulseController.reverse();
+      }
+    });
     if (_vibrationEnabled) {
       HapticFeedback.mediumImpact();
     }
-
-    final storage = await StorageService.getInstance();
-    await storage.incrementTasbih();
 
     setState(() {
       _counter++;
@@ -98,6 +99,9 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
         }
       }
     });
+
+    final storage = await StorageService.getInstance();
+    await storage.incrementTasbih();
     await _saveMasbahaState();
   }
 
@@ -109,33 +113,10 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
   }
 
   Future<void> _showCustomDhikrDialog() async {
-    final controller = TextEditingController();
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('ذكر مخصص', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            hintText: 'اكتب الذكر هنا...',
-            hintStyle: AppTypography.cairo(),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
-        ),
-        actions: [
-          TextButton(
-            child: Text('إلغاء', style: AppTypography.cairo()),
-            onPressed: () => Navigator.pop(context),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            child: Text('تأكيد', style: AppTypography.cairo(color: Colors.white)),
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-          ),
-        ],
-      ),
+      builder: (_) => const _CustomDhikrDialog(),
     );
-    controller.dispose();
     if (result != null && result.isNotEmpty && mounted) {
       setState(() {
         _selectedDhikr = result;
@@ -182,200 +163,250 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
               ),
             ),
           ),
-          Column(
-            children: [
-              const SizedBox(height: 12),
-              // Dhikr Selector Bar
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkCard : Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.format_quote_rounded, color: AppColors.gold, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _selectedDhikr,
-                        style: AppTypography.amiri(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.goldLight : AppColors.primary,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compactHeight = constraints.maxHeight < 560;
+              final dialSize =
+                  (constraints.maxWidth < 360 || compactHeight) ? 205.0 : 244.0;
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        children: [
+                          const SizedBox(height: 12),
+                          // Dhikr Selector Bar
+                          Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 16),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: isDark ? AppColors.darkCard : Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: AppColors.gold.withValues(alpha: 0.3)),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.04),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.format_quote_rounded,
+                                    color: AppColors.gold, size: 22),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _selectedDhikr,
+                                    style: AppTypography.amiri(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark
+                                          ? AppColors.goldLight
+                                          : AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                                PopupMenuButton<String>(
+                                  icon: const Icon(
+                                      Icons.arrow_drop_down_circle_outlined,
+                                      color: AppColors.gold),
+                                  tooltip: 'اختر الذكر',
+                                  onSelected: (val) {
+                                    if (val == '__custom__') {
+                                      _showCustomDhikrDialog();
+                                    } else {
+                                      setState(() {
+                                        _selectedDhikr = val;
+                                        _counter = 0;
+                                      });
+                                      _saveMasbahaState();
+                                    }
+                                  },
+                                  itemBuilder: (context) => [
+                                    ...AthkarData.tasbihPresets.map(
+                                      (preset) => PopupMenuItem(
+                                        value: preset,
+                                        child: Text(preset,
+                                            style:
+                                                AppTypography.amiri(fontSize: 16)),
+                                      ),
+                                    ),
+                                    const PopupMenuDivider(),
+                                    PopupMenuItem(
+                                      value: '__custom__',
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.edit_note_rounded,
+                                              color: AppColors.primary),
+                                          const SizedBox(width: 8),
+                                          Text('كتابة ذكر مخصص...',
+                                              style: AppTypography.cairo()),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          // Target Selector Chips (33, 99, 100, Free)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                _buildTargetChip(33, '٣٣ مرة'),
+                                _buildTargetChip(99, '٩٩ مرة'),
+                                _buildTargetChip(100, '١٠٠ مرة'),
+                                _buildTargetChip(0, 'حر مفتوح'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      // Grand Interactive Tasbih Center Clicker
+                      GestureDetector(
+                        onTap: _onTapMasbaha,
+                        child: ScaleTransition(
+                          scale: _scaleAnimation,
+                          child: Container(
+                            width: dialSize,
+                            height: dialSize,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: AppColors.islamicGradient,
+                              border: Border.all(color: AppColors.gold, width: 3),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primaryDark
+                                      .withValues(alpha: 0.5),
+                                  blurRadius: 28,
+                                  spreadRadius: 4,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                // Circular Progress Arc
+                                if (_target > 0)
+                                  SizedBox(
+                                    width: dialSize - 14,
+                                    height: dialSize - 14,
+                                    child: CircularProgressIndicator(
+                                      value: progress,
+                                      strokeWidth: 6,
+                                      backgroundColor: Colors.white12,
+                                      valueColor:
+                                          const AlwaysStoppedAnimation<Color>(
+                                              AppColors.gold),
+                                    ),
+                                  ),
+                                // Inner Content
+                                Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      ArabicUtils.toArabicDigits(_counter),
+                                      style: AppTypography.cairo(
+                                        fontSize: compactHeight ? 50 : 60,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.goldLight,
+                                        height: 1.1,
+                                      ),
+                                    ),
+                                    if (_target > 0)
+                                      Text(
+                                        'الهدف: ${ArabicUtils.toArabicDigits(_target)}',
+                                        style: AppTypography.cairo(
+                                          fontSize: 13.5,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            Colors.white.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Text(
+                                        'انقر للتسبيح',
+                                        style: AppTypography.cairo(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    PopupMenuButton<String>(
-                      icon: const Icon(Icons.arrow_drop_down_circle_outlined, color: AppColors.gold),
-                      tooltip: 'اختر الذكر',
-                      onSelected: (val) {
-                        if (val == '__custom__') {
-                          _showCustomDhikrDialog();
-                        } else {
-                          setState(() {
-                            _selectedDhikr = val;
-                            _counter = 0;
-                          });
-                          _saveMasbahaState();
-                        }
-                      },
-                      itemBuilder: (context) => [
-                        ...AthkarData.tasbihPresets.map(
-                          (preset) => PopupMenuItem(
-                            value: preset,
-                            child: Text(preset, style: AppTypography.amiri(fontSize: 16)),
-                          ),
-                        ),
-                        const PopupMenuDivider(),
-                        PopupMenuItem(
-                          value: '__custom__',
-                          child: Row(
-                            children: [
-                              const Icon(Icons.edit_note_rounded, color: AppColors.primary),
-                              const SizedBox(width: 8),
-                              Text('كتابة ذكر مخصص...', style: AppTypography.cairo()),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Target Selector Chips (33, 99, 100, Free)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _buildTargetChip(33, '٣٣ مرة'),
-                  const SizedBox(width: 10),
-                  _buildTargetChip(99, '٩٩ مرة'),
-                  const SizedBox(width: 10),
-                  _buildTargetChip(100, '١٠٠ مرة'),
-                  const SizedBox(width: 10),
-                  _buildTargetChip(0, 'حر مفتوح'),
-                ],
-              ),
-              const Spacer(),
-              // Grand Interactive Tasbih Center Clicker
-              GestureDetector(
-                onTap: _onTapMasbaha,
-                child: ScaleTransition(
-                  scale: _scaleAnimation,
-                  child: Container(
-                    width: 250,
-                    height: 250,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: AppColors.islamicGradient,
-                      border: Border.all(color: AppColors.gold, width: 3),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primaryDark.withValues(alpha: 0.5),
-                          blurRadius: 28,
-                          spreadRadius: 4,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // Circular Progress Arc
-                        if (_target > 0)
-                          SizedBox(
-                            width: 236,
-                            height: 236,
-                            child: CircularProgressIndicator(
-                              value: progress,
-                              strokeWidth: 6,
-                              backgroundColor: Colors.white12,
-                              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.gold),
-                            ),
-                          ),
-                        // Inner Content
-                        Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              ArabicUtils.toArabicDigits(_counter),
-                              style: AppTypography.cairo(
-                                fontSize: 62,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.goldLight,
-                                height: 1.1,
-                              ),
-                            ),
-                            if (_target > 0)
-                              Text(
-                                'الهدف: ${ArabicUtils.toArabicDigits(_target)}',
-                                style: AppTypography.cairo(
-                                  fontSize: 14,
-                                  color: Colors.white70,
-                                ),
-                              ),
-                            const SizedBox(height: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Text(
-                                'انقر للتسبيح',
-                                style: AppTypography.cairo(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
+                      const SizedBox(height: 16),
+                      // Statistics Footer Cards (Rounds, Today's total, Lifetime)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.darkCard : Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                              color: AppColors.gold.withValues(alpha: 0.25)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _buildStatCol('الدورات المكتملة',
+                                  ArabicUtils.toArabicDigits(_roundCount)),
+                            ),
+                            Container(
+                                height: 36,
+                                width: 1,
+                                color: Colors.grey.withValues(alpha: 0.3)),
+                            Expanded(
+                              child: _buildStatCol('تسبيح اليوم',
+                                  ArabicUtils.toArabicDigits(_dailyTotal)),
+                            ),
+                            Container(
+                                height: 36,
+                                width: 1,
+                                color: Colors.grey.withValues(alpha: 0.3)),
+                            Expanded(
+                              child: _buildStatCol('المجموع الكلي',
+                                  ArabicUtils.toArabicDigits(_lifetimeTotal)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const Spacer(),
-              // Statistics Footer Cards (Rounds, Today's total, Lifetime)
-              Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkCard : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.gold.withValues(alpha: 0.25)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildStatCol('الدورات المكتملة', ArabicUtils.toArabicDigits(_roundCount)),
-                    Container(height: 36, width: 1, color: Colors.grey.withValues(alpha: 0.3)),
-                    _buildStatCol('تسبيح اليوم', ArabicUtils.toArabicDigits(_dailyTotal)),
-                    Container(height: 36, width: 1, color: Colors.grey.withValues(alpha: 0.3)),
-                    _buildStatCol('المجموع الكلي', ArabicUtils.toArabicDigits(_lifetimeTotal)),
-                  ],
-                ),
-              ),
-            ],
+              );
+            },
           ),
         ],
       ),
@@ -412,21 +443,77 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       children: [
-        Text(
-          value,
-          style: AppTypography.cairo(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: isDark ? AppColors.goldLight : AppColors.primary,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: AppTypography.cairo(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: isDark ? AppColors.goldLight : AppColors.primary,
+            ),
           ),
         ),
         const SizedBox(height: 2),
         Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: AppTypography.cairo(
-            fontSize: 11,
+            fontSize: 10.5,
             color: AppColors.textMuted,
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CustomDhikrDialog extends StatefulWidget {
+  const _CustomDhikrDialog();
+
+  @override
+  State<_CustomDhikrDialog> createState() => _CustomDhikrDialogState();
+}
+
+class _CustomDhikrDialogState extends State<_CustomDhikrDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('ذكر مخصص', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: 'اكتب الذكر هنا...',
+          hintStyle: AppTypography.cairo(),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      actions: [
+        TextButton(
+          child: Text('إلغاء', style: AppTypography.cairo()),
+          onPressed: () => Navigator.pop(context),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+          child: Text('تأكيد', style: AppTypography.cairo(color: Colors.white)),
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
         ),
       ],
     );

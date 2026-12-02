@@ -23,6 +23,7 @@ class CountryCityPickerDialog extends StatefulWidget {
 }
 
 class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
+  late final TextEditingController _searchController;
   late String _selectedCountry;
   String _searchQuery = '';
   bool _isDetectingLocation = false;
@@ -30,9 +31,16 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
   @override
   void initState() {
     super.initState();
+    _searchController = TextEditingController();
     _selectedCountry = LocationsData.availableCountries.contains(widget.currentLocation.country)
         ? widget.currentLocation.country
         : LocationsData.availableCountries.first;
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _detectCurrentLocation() async {
@@ -81,11 +89,15 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
     }).toList();
 
     return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
       child: Container(
-        padding: const EdgeInsets.all(20),
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 660),
+        padding: const EdgeInsets.all(18),
+        constraints: BoxConstraints(
+          maxWidth: 520,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -93,25 +105,31 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CustomPaint(
-                        painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.2),
+                Expanded(
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CustomPaint(
+                          painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.2),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'تحديد المحافظة والمدينة للمواقيت',
-                      style: AppTypography.cairo(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.goldLight : AppColors.primary,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'تحديد المحافظة والمدينة',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.cairo(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.goldLight : AppColors.primary,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, size: 20),
@@ -147,11 +165,21 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
 
             // Search Bar
             TextField(
+              controller: _searchController,
               onChanged: (val) => setState(() => _searchQuery = val.trim()),
               decoration: InputDecoration(
                 hintText: 'ابحث باسم المحافظة أو المدينة (مثال: الدقهلية، المنصورة، طنطا)...',
                 hintStyle: AppTypography.cairo(fontSize: 12.5, color: AppColors.textMuted),
                 prefixIcon: const Icon(Icons.search_rounded, color: AppColors.gold, size: 20),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear_rounded, size: 18),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                      )
+                    : null,
                 filled: true,
                 fillColor: isDark ? AppColors.darkCard : AppColors.parchment,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -189,8 +217,10 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                     selected: isSelected,
                     selectedColor: AppColors.primary,
                     onSelected: (_) {
+                      _searchController.clear();
                       setState(() {
                         _selectedCountry = country;
+                        _searchQuery = '';
                       });
                     },
                   );

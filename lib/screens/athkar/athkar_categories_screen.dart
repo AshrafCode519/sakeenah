@@ -60,8 +60,13 @@ class AthkarCategoriesScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text('أذكار المسلم', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
       ),
-      body: ListView.separated(
-        padding: const EdgeInsets.all(18),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView.separated(
+              padding: const EdgeInsets.all(18),
         itemCount: categories.length,
         separatorBuilder: (_, _) => const SizedBox(height: 16),
         itemBuilder: (context, index) {
@@ -162,6 +167,9 @@ class AthkarCategoriesScreen extends StatelessWidget {
             ),
           );
         },
+            ),
+          ),
+        ),
       ),
     );
   }

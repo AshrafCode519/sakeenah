@@ -6,8 +6,8 @@ import 'platform_updater.dart';
 import 'storage_service.dart';
 
 class UpdateService {
-  static const String currentVersion = '3.0.1';
-  static const int currentBuildNumber = 7;
+  static const String currentVersion = '3.1.0';
+  static const int currentBuildNumber = 8;
   static const String githubOwner = 'AshrafCode519';
   static const String githubRepo = 'sakeenah';
   static const Duration autoCheckInterval = Duration(hours: 12);
@@ -19,7 +19,7 @@ class UpdateService {
       'https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest';
 
   static String get releasesListApiUrl =>
-      'https://api.github.com/repos/$githubOwner/$githubRepo/releases?per_page=1';
+      'https://api.github.com/repos/$githubOwner/$githubRepo/releases?per_page=5';
 
   static String get platformName =>
       kIsWeb ? 'Web' : PlatformUpdater.platformDisplayName;
@@ -43,7 +43,18 @@ class UpdateService {
     return v.trim();
   }
 
-  /// Compares two semantic version strings numerically.
+  static String? _prereleaseTag(String raw) {
+    var v = raw.trim();
+    if (v.startsWith('v') || v.startsWith('V')) v = v.substring(1);
+    final plusIdx = v.indexOf('+');
+    if (plusIdx != -1) v = v.substring(0, plusIdx);
+    final dashIdx = v.indexOf('-');
+    if (dashIdx == -1) return null;
+    final tag = v.substring(dashIdx + 1).trim().toLowerCase();
+    return tag.isEmpty ? null : tag;
+  }
+
+  /// Compares two semantic version strings numerically, treating prereleases as lower than final.
   /// Returns > 0 if [a] > [b], < 0 if [a] < [b], 0 if equal.
   static int compareVersions(String a, String b) {
     final partsA = normalizeVersion(a)
@@ -61,6 +72,11 @@ class UpdateService {
       final numB = i < partsB.length ? partsB[i] : 0;
       if (numA != numB) return numA.compareTo(numB);
     }
+    final preA = _prereleaseTag(a);
+    final preB = _prereleaseTag(b);
+    if (preA == null && preB != null) return 1;
+    if (preA != null && preB == null) return -1;
+    if (preA != null && preB != null) return preA.compareTo(preB);
     return 0;
   }
 
@@ -68,11 +84,21 @@ class UpdateService {
     String remoteVersion, {
     String localVersion = currentVersion,
   }) {
+    if (_prereleaseTag(remoteVersion) != null &&
+        _prereleaseTag(localVersion) == null &&
+        normalizeVersion(remoteVersion) == normalizeVersion(localVersion)) {
+      return false;
+    }
     return compareVersions(remoteVersion, localVersion) > 0;
   }
 
   /// Parses a GitHub Release JSON object into [AppUpdateInfo].
-  static AppUpdateInfo? parseReleaseJson(Map<String, dynamic> json) {
+  static AppUpdateInfo? parseReleaseJson(
+    Map<String, dynamic> json, {
+    bool ignorePrerelease = true,
+  }) {
+    if (json['draft'] == true) return null;
+    if (ignorePrerelease && json['prerelease'] == true) return null;
     final tagName = (json['tag_name'] as String? ?? '').trim();
     if (tagName.isEmpty) return null;
 
@@ -155,6 +181,7 @@ class UpdateService {
       http.Response response = await httpClient
           .get(Uri.parse(latestReleaseApiUrl), headers: headers)
           .timeout(const Duration(seconds: 8));
+      int reportedStatusCode = response.statusCode;
 
       Map<String, dynamic>? releaseJson;
       if (response.statusCode == 200) {
@@ -164,10 +191,15 @@ class UpdateService {
         final listResp = await httpClient
             .get(Uri.parse(releasesListApiUrl), headers: headers)
             .timeout(const Duration(seconds: 8));
+        reportedStatusCode = listResp.statusCode;
         if (listResp.statusCode == 200) {
           final list = jsonDecode(utf8.decode(listResp.bodyBytes)) as List<dynamic>;
-          if (list.isNotEmpty && list.first is Map<String, dynamic>) {
-            releaseJson = list.first as Map<String, dynamic>;
+          final stable = list
+              .whereType<Map<String, dynamic>>()
+              .where((r) => r['draft'] != true && r['prerelease'] != true)
+              .toList();
+          if (stable.isNotEmpty) {
+            releaseJson = stable.first;
           } else {
             await storage.setLastUpdateCheckMs(nowMs);
             return const UpdateCheckResult(status: UpdateCheckStatus.upToDate);
@@ -176,9 +208,16 @@ class UpdateService {
       }
 
       if (releaseJson == null) {
+        if (reportedStatusCode == 403 || reportedStatusCode == 429) {
+          // Back off for 30 minutes when rate-limited on GitHub API.
+          final backoffStamp = nowMs -
+              autoCheckInterval.inMilliseconds +
+              const Duration(minutes: 30).inMilliseconds;
+          await storage.setLastUpdateCheckMs(backoffStamp);
+        }
         return UpdateCheckResult(
           status: UpdateCheckStatus.error,
-          errorMessage: 'HTTP ${response.statusCode}',
+          errorMessage: 'HTTP $reportedStatusCode',
         );
       }
 
@@ -198,6 +237,13 @@ class UpdateService {
       );
     } catch (e) {
       debugPrint('Update check error: $e');
+      if (!force) {
+        // Short 10-min cooldown on offline/network errors so desktop navigation doesn't spam requests.
+        final retryCooldown = nowMs -
+            autoCheckInterval.inMilliseconds +
+            const Duration(minutes: 10).inMilliseconds;
+        await storage.setLastUpdateCheckMs(retryCooldown);
+      }
       return UpdateCheckResult(
         status: UpdateCheckStatus.error,
         errorMessage: e.toString(),
@@ -231,6 +277,13 @@ class UpdateService {
 
   static Future<String?> computeDownloadedFileSha256(String filePath) {
     return PlatformUpdater.computeFileSha256(filePath);
+  }
+
+  static Future<bool> verifyDownloadedFileSha256(
+    String filePath,
+    String expectedSha256,
+  ) {
+    return PlatformUpdater.verifyFileSha256(filePath, expectedSha256);
   }
 
   static Future<bool> installSilentlyAndExit(String filePath) {

@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -104,26 +105,32 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
     );
   }
 
+  Future<Uint8List?> _captureCardPngBytes() async {
+    final boundary = _cardBoundaryKey.currentContext?.findRenderObject()
+        as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+
+    final image = await boundary.toImage(pixelRatio: 3.0);
+    ByteData? byteData;
+    try {
+      byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    } finally {
+      image.dispose();
+    }
+    return byteData?.buffer.asUint8List();
+  }
+
   Future<void> _exportCardAsPng() async {
     if (_isExportingImage) return;
     setState(() => _isExportingImage = true);
 
     try {
-      final boundary = _cardBoundaryKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) {
-        setState(() => _isExportingImage = false);
-        return;
-      }
-
-      final image = await boundary.toImage(pixelRatio: 3.0);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
+      final bytes = await _captureCardPngBytes();
+      if (bytes == null) {
         if (mounted) setState(() => _isExportingImage = false);
         return;
       }
 
-      final bytes = byteData.buffer.asUint8List();
       final fileName =
           'sakeenah_surah_${widget.surah.number}_ayah_${widget.ayah.numberInSurah}.png';
       final savedPath = await CardExporter.savePngCard(bytes, fileName);
@@ -134,18 +141,21 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
         _lastSavedPath = savedPath;
       });
 
+      final isContentUri = savedPath != null && savedPath.startsWith('content://');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             savedPath != null
-                ? 'تم حفظ البطاقة بدقة عالية في:\n$savedPath'
+                ? (isContentUri
+                    ? 'تم حفظ البطاقة بدقة عالية في معرض الصور'
+                    : 'تم حفظ البطاقة بدقة عالية في:\n$savedPath')
                 : 'تعذّر حفظ ملف الصورة على هذه المنصة، يمكنك استخدام نسخ النص',
             style: AppTypography.cairo(fontSize: 12.5),
           ),
           backgroundColor:
               savedPath != null ? AppColors.success : AppColors.warning,
           behavior: SnackBarBehavior.floating,
-          action: savedPath != null
+          action: (savedPath != null && !isContentUri)
               ? SnackBarAction(
                   label: 'فتح المجلد',
                   textColor: Colors.white,
@@ -154,6 +164,35 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
               : null,
         ),
       );
+    } catch (_) {
+      if (mounted) setState(() => _isExportingImage = false);
+    }
+  }
+
+  Future<void> _shareCardImage() async {
+    if (_isExportingImage) return;
+    setState(() => _isExportingImage = true);
+
+    try {
+      final bytes = await _captureCardPngBytes();
+      if (bytes == null) {
+        if (mounted) setState(() => _isExportingImage = false);
+        return;
+      }
+
+      final fileName =
+          'sakeenah_surah_${widget.surah.number}_ayah_${widget.ayah.numberInSurah}.png';
+      final shared = await CardExporter.sharePngCard(
+        bytes,
+        fileName,
+        caption:
+            '﴿ ${widget.ayah.text} ﴾\n[سورة ${widget.surah.name}: ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}] — تطبيق سَكينة',
+      );
+      if (!mounted) return;
+      setState(() => _isExportingImage = false);
+      if (!shared) {
+        _copyCardText();
+      }
     } catch (_) {
       if (mounted) setState(() => _isExportingImage = false);
     }
@@ -382,7 +421,7 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                   children: [
                     Expanded(
                       child: SizedBox(
-                        height: 52,
+                        height: 50,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.primary,
@@ -391,23 +430,27 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          icon: const Icon(Icons.copy_all_rounded),
-                          label: Text(
-                            'نسخ النص',
-                            style: AppTypography.cairo(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
+                          icon: const Icon(Icons.copy_all_rounded, size: 19),
+                          label: Flexible(
+                            child: Text(
+                              'نسخ النص',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.cairo(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           onPressed: _copyCardText,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       flex: 2,
                       child: SizedBox(
-                        height: 52,
+                        height: 50,
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
@@ -426,23 +469,49 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                                     color: AppColors.goldLight,
                                   ),
                                 )
-                              : const Icon(Icons.download_rounded),
-                          label: Text(
-                            _isExportingImage
-                                ? 'جاري التصدير...'
-                                : 'حفظ كصورة PNG عالية الدقة',
-                            style: AppTypography.cairo(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
+                              : const Icon(Icons.download_rounded, size: 19),
+                          label: Flexible(
+                            child: Text(
+                              _isExportingImage
+                                  ? 'جاري التصدير...'
+                                  : 'حفظ كصورة PNG',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.cairo(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           onPressed: _isExportingImage ? null : _exportCardAsPng,
                         ),
                       ),
                     ),
+                    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        height: 50,
+                        width: 52,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            foregroundColor: AppColors.goldDark,
+                            side: BorderSide(color: AppColors.gold.withValues(alpha: 0.7)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          onPressed: _isExportingImage ? null : _shareCardImage,
+                          child: const Tooltip(
+                            message: 'مشاركة البطاقة كصورة',
+                            child: Icon(Icons.share_rounded, size: 20),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                if (_lastSavedPath != null) ...[
+                if (_lastSavedPath != null && !_lastSavedPath!.startsWith('content://')) ...[
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: () =>

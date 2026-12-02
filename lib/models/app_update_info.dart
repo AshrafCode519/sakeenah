@@ -2,18 +2,28 @@ class UpdateAsset {
   final String name;
   final String downloadUrl;
   final int sizeBytes;
+  final String? sha256Digest;
 
   const UpdateAsset({
     required this.name,
     required this.downloadUrl,
     required this.sizeBytes,
+    this.sha256Digest,
   });
 
   factory UpdateAsset.fromJson(Map<String, dynamic> json) {
+    final rawDigest = (json['digest'] as String? ?? '').trim().toLowerCase();
+    String? sha256;
+    if (rawDigest.startsWith('sha256:') && rawDigest.length > 7) {
+      sha256 = rawDigest.substring(7).trim();
+    } else if (RegExp(r'^[0-9a-f]{64}$').hasMatch(rawDigest)) {
+      sha256 = rawDigest;
+    }
     return UpdateAsset(
       name: json['name'] as String? ?? '',
       downloadUrl: json['browser_download_url'] as String? ?? '',
       sizeBytes: (json['size'] as num?)?.toInt() ?? 0,
+      sha256Digest: sha256,
     );
   }
 

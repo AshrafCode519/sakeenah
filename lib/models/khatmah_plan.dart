@@ -2,6 +2,7 @@ class KhatmahPlan {
   static const int totalMushafPages = 604;
 
   final bool isActive;
+  final bool isCompleted;
   final String title;
   final DateTime startDate;
   final int targetDays;
@@ -10,6 +11,7 @@ class KhatmahPlan {
 
   const KhatmahPlan({
     required this.isActive,
+    this.isCompleted = false,
     required this.title,
     required this.startDate,
     required this.targetDays,
@@ -20,11 +22,13 @@ class KhatmahPlan {
   int get totalPagesToRead =>
       (totalMushafPages - startPage + 1).clamp(1, totalMushafPages);
 
-  int get completedPages =>
-      (currentPage - startPage).clamp(0, totalPagesToRead);
+  int get completedPages => isCompleted
+      ? totalPagesToRead
+      : (currentPage - startPage).clamp(0, totalPagesToRead);
 
-  int get remainingPages =>
-      (totalMushafPages - currentPage + 1).clamp(0, totalPagesToRead);
+  int get remainingPages => isCompleted
+      ? 0
+      : (totalMushafPages - currentPage + 1).clamp(0, totalPagesToRead);
 
   double get progressRatio =>
       (completedPages / totalPagesToRead).clamp(0.0, 1.0);
@@ -65,6 +69,7 @@ class KhatmahPlan {
 
   KhatmahPlan copyWith({
     bool? isActive,
+    bool? isCompleted,
     String? title,
     DateTime? startDate,
     int? targetDays,
@@ -73,6 +78,7 @@ class KhatmahPlan {
   }) {
     return KhatmahPlan(
       isActive: isActive ?? this.isActive,
+      isCompleted: isCompleted ?? this.isCompleted,
       title: title ?? this.title,
       startDate: startDate ?? this.startDate,
       targetDays: targetDays ?? this.targetDays,
@@ -82,20 +88,24 @@ class KhatmahPlan {
   }
 
   factory KhatmahPlan.fromJson(Map<String, dynamic> json) {
+    final start = ((json['startPage'] as num?)?.toInt() ?? 1).clamp(1, totalMushafPages);
+    final curr = ((json['currentPage'] as num?)?.toInt() ?? start).clamp(1, totalMushafPages);
     return KhatmahPlan(
       isActive: json['isActive'] as bool? ?? false,
+      isCompleted: json['isCompleted'] as bool? ?? false,
       title: json['title'] as String? ?? 'ختمة ٣٠ يوماً',
       startDate: DateTime.tryParse(json['startDate'] as String? ?? '') ??
           DateTime.now(),
-      targetDays: (json['targetDays'] as num?)?.toInt() ?? 30,
-      startPage: (json['startPage'] as num?)?.toInt() ?? 1,
-      currentPage: (json['currentPage'] as num?)?.toInt() ?? 1,
+      targetDays: ((json['targetDays'] as num?)?.toInt() ?? 30).clamp(1, 365),
+      startPage: start,
+      currentPage: curr,
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'isActive': isActive,
+      'isCompleted': isCompleted,
       'title': title,
       'startDate': startDate.toIso8601String(),
       'targetDays': targetDays,

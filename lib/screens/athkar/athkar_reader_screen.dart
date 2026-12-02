@@ -122,55 +122,65 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: Column(
-          children: [
-          // Progress summary bar
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : Colors.white,
-              border: Border(bottom: BorderSide(color: AppColors.gold.withValues(alpha: 0.2))),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: Column(
               children: [
-                Text(
-                  'أنجزت ${ArabicUtils.toArabicDigits(completedCount)} من ${ArabicUtils.toArabicDigits(_list.length)} أذكار',
-                  style: AppTypography.cairo(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? AppColors.goldLight : AppColors.primary,
-                  ),
+              // Progress summary bar
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.darkSurface : Colors.white,
+                  border: Border(bottom: BorderSide(color: AppColors.gold.withValues(alpha: 0.2))),
                 ),
-                SizedBox(
-                  width: 120,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: _list.isNotEmpty ? completedCount / _list.length : 0.0,
-                      backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.success),
-                      minHeight: 8,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'أنجزت ${ArabicUtils.toArabicDigits(completedCount)} من ${ArabicUtils.toArabicDigits(_list.length)} أذكار',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.cairo(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.primary,
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 96,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: _list.isNotEmpty ? completedCount / _list.length : 0.0,
+                          backgroundColor: isDark ? Colors.white10 : Colors.black12,
+                          valueColor: const AlwaysStoppedAnimation<Color>(AppColors.success),
+                          minHeight: 8,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              // Dhikr Cards List
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _list.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 14),
+                  itemBuilder: (context, index) {
+                    final dhikr = _list[index];
+                    return _buildDhikrCard(context, dhikr, index);
+                  },
+                ),
+              ),
+            ],
           ),
-          // Dhikr Cards List
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: _list.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 14),
-              itemBuilder: (context, index) {
-                final dhikr = _list[index];
-                return _buildDhikrCard(context, dhikr, index);
-              },
-            ),
           ),
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -223,39 +233,47 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (isDark ? AppColors.gold : AppColors.primary).withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'الذكر ${ArabicUtils.toArabicDigits(index + 1)} من ${ArabicUtils.toArabicDigits(_list.length)}',
-                      style: AppTypography.cairo(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.goldLight : AppColors.primary,
-                      ),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: (isDark ? AppColors.gold : AppColors.primary).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            'الذكر ${ArabicUtils.toArabicDigits(index + 1)} من ${ArabicUtils.toArabicDigits(_list.length)}',
+                            style: AppTypography.cairo(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? AppColors.goldLight : AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.gold.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
+                          ),
+                          child: Text(
+                            repeatLabel,
+                            style: AppTypography.cairo(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.gold.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
-                    ),
-                    child: Text(
-                      repeatLabel,
-                      style: AppTypography.cairo(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.goldLight : AppColors.goldDark,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.copy_rounded, size: 18),
                     color: AppColors.gold,

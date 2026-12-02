@@ -3,22 +3,24 @@ class ArabicUtils {
     '٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'
   ];
 
-  /// Converts standard digits to Eastern Arabic numerals (١، ٢، ٣...)
-  
-  /// Converts Eastern Arabic numerals (١، ٢، ٣...) to standard integer
-  static int fromArabicDigits(String input) {
+  /// Converts Eastern Arabic numerals (١، ٢، ٣...) to standard integer.
+  static int fromArabicDigits(String input, {int fallback = 1}) {
     const map = {
       '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
       '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+      '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
+      '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
     };
     final buffer = StringBuffer();
-    for (int i = 0; i < input.length; i++) {
-      final ch = input[i];
+    final trimmed = input.trim();
+    for (int i = 0; i < trimmed.length; i++) {
+      final ch = trimmed[i];
       buffer.write(map[ch] ?? ch);
     }
-    return int.tryParse(buffer.toString()) ?? 1;
+    return int.tryParse(buffer.toString()) ?? fallback;
   }
 
+  /// Converts standard digits to Eastern Arabic numerals (١، ٢، ٣...).
   static String toArabicDigits(dynamic number) {
     final str = number.toString();
     final buffer = StringBuffer();
@@ -37,7 +39,7 @@ class ArabicUtils {
   /// Strips Arabic diacritics/tashkeel and normalizes Alef, Ta Marbuta, and Alef Maksura for search.
   static String normalizeArabic(String input) {
     final stripped = input.replaceAll(
-      RegExp(r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED]'),
+      RegExp(r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u200F]'),
       '',
     );
     return stripped
@@ -48,6 +50,39 @@ class ArabicUtils {
         .replaceAll('ئ', 'ي')
         .trim()
         .toLowerCase();
+  }
+
+  /// Normalizes Uthmani orthography (dagger alef, silent waw/yeh, small letters, hamza carriers)
+  /// so standard Imlaei Arabic queries match Uthmani Mushaf text reliably.
+  static String normalizeForQuranSearch(String input) {
+    var s = input
+        .replaceAll('\u0640\u0654', 'ء')
+        .replaceAll('\u0640', '')
+        .replaceAll(RegExp(r'[\u06DE\u06E9\u200F]'), '');
+    s = s.replaceAll('و\u0670', 'ا');
+    s = s.replaceAll('و\u064e\u0670', 'وا');
+    s = s.replaceAll(RegExp(r'ى\u064e?\u0670'), 'ى');
+    s = s.replaceAll('\u0670', 'ا');
+    s = s.replaceAll('\u06E7', 'ي');
+    s = s.replaceAllMapped(
+      RegExp(r'([\u064A\u0649])[\u064B-\u065F]*\u06E6'),
+      (m) => m.group(1)!,
+    );
+    s = s.replaceAll('\u06E6', 'ي');
+    s = s.replaceAllMapped(
+      RegExp(r'([\u0647\u0648])[\u064B-\u065F]*\u06E5'),
+      (m) => m.group(1)!,
+    );
+    s = s.replaceAll('\u06E5', 'و');
+    s = s.replaceAll('\u06E8', 'ن');
+    s = s.replaceAll(RegExp(r'ء[\u064E\u0653]?ا'), 'ا');
+    s = s.replaceAll(RegExp(r'[\u064B-\u065F\u06D6-\u06ED]'), '');
+    s = s.replaceAll(RegExp(r'[أإآٱ]'), 'ا');
+    s = s.replaceAll('ة', 'ه');
+    s = s.replaceAll('ى', 'ي');
+    s = s.replaceAll(RegExp(r'[ؤئ]'), 'ء');
+    s = s.replaceAll('وو', 'و');
+    return s.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
   }
 
   /// Formats Ayah number inside decorative Islamic brackets ﴿ ١ ﴾

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/services/audio_service.dart';
+import '../../core/services/quran_15_lines_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/arabic_numbers.dart';
@@ -15,6 +16,7 @@ class AudioDownloadsScreen extends StatefulWidget {
 
 class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
   final QuranAudioService _audio = QuranAudioService();
+  final TextEditingController _searchController = TextEditingController();
   String _selectedReciter = QuranAudioService.defaultReciterId;
   String _searchQuery = '';
   int _cachedFiles = 0;
@@ -27,6 +29,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
   String _batchLabel = '';
   int _batchDone = 0;
   int _batchTotal = 0;
+  int _statsSeq = 0;
 
   @override
   void initState() {
@@ -35,18 +38,30 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
     _refreshStats();
   }
 
+  @override
+  void dispose() {
+    _cancelRequested = true;
+    _statsSeq++;
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _refreshStats() async {
+    final seq = ++_statsSeq;
+    final reciterSnapshot = _selectedReciter;
     final stats = await _audio.getAudioCacheStats();
+    final cachedAyahs = await _audio.getCachedAyahSet(reciterSnapshot);
+    final mujawwad = await _audio.getCachedMujawwadSurahSet();
     final counts = <int, int>{};
-    final mujawwad = <int>{};
     for (final s in QuranData.allSurahs) {
-      counts[s.number] =
-          await _audio.getCachedSurahAyahCount(s.number, s.numberOfAyahs);
-      if (await _audio.isSurahMujawwadCached(s.number)) {
-        mujawwad.add(s.number);
+      final base = Quran15LinesService.getGlobalAyahNumber(s.number, 1);
+      int count = 0;
+      for (int i = 0; i < s.numberOfAyahs; i++) {
+        if (cachedAyahs.contains(base + i)) count++;
       }
+      counts[s.number] = count;
     }
-    if (!mounted) return;
+    if (!mounted || seq != _statsSeq) return;
     setState(() {
       _cachedFiles = stats.filesCount;
       _cachedBytes = stats.totalBytes;
@@ -116,7 +131,10 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
       _batchDone = 0;
       _batchTotal = 1;
     });
-    final ok = await _audio.downloadSurahMujawwad(surah.number);
+    final ok = await _audio.downloadSurahMujawwad(
+      surah.number,
+      isCancelled: () => _cancelRequested,
+    );
     if (!mounted) return;
     setState(() {
       _isBatchDownloading = false;
@@ -196,25 +214,29 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'التلاوات المحفوظة على جهازك',
-                              style: AppTypography.cairo(
-                                color: AppColors.goldLight,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'التلاوات المحفوظة على جهازك',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.cairo(
+                                  color: AppColors.goldLight,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
                               ),
-                            ),
-                            Text(
-                              '${ArabicUtils.toArabicDigits(_cachedFiles)} ملف صوتي • ${_formatSize(_cachedBytes)}',
-                              style: AppTypography.cairo(
-                                color: Colors.white70,
-                                fontSize: 12,
+                              Text(
+                                '${ArabicUtils.toArabicDigits(_cachedFiles)} ملف صوتي • ${_formatSize(_cachedBytes)}',
+                                style: AppTypography.cairo(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         if (_cachedFiles > 0)
                           TextButton.icon(
@@ -235,6 +257,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: _selectedReciter,
                       dropdownColor:
                           isDark ? AppColors.darkSurface : AppColors.primaryDark,
@@ -253,9 +276,13 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                       items: QuranAudioService.availableReciters.entries
                           .map((e) => DropdownMenuItem(
                                 value: e.key,
-                                child: Text(e.value,
-                                    style: AppTypography.cairo(
-                                        color: Colors.white, fontSize: 13)),
+                                child: Text(
+                                  e.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.cairo(
+                                      color: Colors.white, fontSize: 13),
+                                ),
                               ))
                           .toList(),
                       onChanged: _isBatchDownloading
@@ -263,6 +290,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                           : (val) async {
                               if (val == null) return;
                               await _audio.setReciter(val);
+                              if (!mounted) return;
                               setState(() => _selectedReciter = val);
                               await _refreshStats();
                             },
@@ -293,7 +321,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                           ),
                         ),
                         _QuickBatchButton(
-                          label: 'السور المختارة (الكهف، يس، الملك)',
+                          label: 'السور المختارة (الكهف، يس، الرحمن، الملك)',
                           enabled: !_isBatchDownloading,
                           onTap: () => _downloadSurahsBatch(
                             'السور المختارة',
@@ -340,11 +368,21 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 child: TextField(
+                  controller: _searchController,
                   onChanged: (v) => setState(() => _searchQuery = v),
                   decoration: InputDecoration(
                     hintText: 'ابحث عن سورة لتحميل تلاوتها آيةً بآية أو بالمجوّد...',
                     hintStyle: AppTypography.cairo(fontSize: 12.5),
                     prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
                     filled: true,
                     fillColor: isDark ? AppColors.darkCard : Colors.white,
                     border: OutlineInputBorder(
@@ -396,6 +434,8 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                                 children: [
                                   Text(
                                     'سورة ${s.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: AppTypography.amiri(
                                       fontSize: 18,
                                       fontWeight: FontWeight.bold,
@@ -404,8 +444,10 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                                   Text(
                                     'آيةً بآية: ${ArabicUtils.toArabicDigits(ayahsDone)} / ${ArabicUtils.toArabicDigits(s.numberOfAyahs)}'
                                     '${mujawwadDone ? ' • المجوّد محفوظ ✓' : ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: AppTypography.cairo(
-                                      fontSize: 11.5,
+                                      fontSize: 11,
                                       color: fullDone
                                           ? AppColors.success
                                           : AppColors.textMuted,
@@ -420,13 +462,13 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                                   : () => _downloadSingleMujawwad(s),
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
+                                    horizontal: 8, vertical: 6),
                                 side: BorderSide(
                                     color:
                                         AppColors.gold.withValues(alpha: 0.45)),
                               ),
                               child: Text(
-                                mujawwadDone ? 'المجوّد ✓' : 'تنزيل المجوّد',
+                                mujawwadDone ? 'المجوّد ✓' : 'المجوّد',
                                 style: AppTypography.cairo(fontSize: 11),
                               ),
                             ),
@@ -495,12 +537,16 @@ class _QuickBatchButton extends StatelessWidget {
             const Icon(Icons.download_rounded,
                 size: 15, color: AppColors.goldLight),
             const SizedBox(width: 5),
-            Text(
-              label,
-              style: AppTypography.cairo(
-                fontSize: 11.5,
-                fontWeight: FontWeight.bold,
-                color: AppColors.goldLight,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.cairo(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.goldLight,
+                ),
               ),
             ),
           ],

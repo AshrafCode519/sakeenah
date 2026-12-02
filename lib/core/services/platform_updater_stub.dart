@@ -17,6 +17,12 @@ class PlatformUpdater {
 
   static Future<String?> computeFileSha256(String filePath) async => null;
 
+  static Future<bool> verifyFileSha256(
+    String filePath,
+    String expectedSha256,
+  ) async =>
+      false;
+
   static Future<bool> installSilentlyAndExit(String filePath) async => false;
 
   static Future<bool> openDownloadedFile(String filePath) async => false;

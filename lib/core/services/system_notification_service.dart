@@ -35,13 +35,15 @@ class SystemNotificationService {
   /// Attaches a lifecycle owner (e.g. HomeScreen) and starts the periodic scheduler.
   void attach() {
     _activeSubscribers++;
-    syncDesktopTrayBehavior();
-    syncNextPrayerTrayStatus();
-    scheduleUpcomingPrayerAlarms();
-    _schedulerTimer ??= Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => checkAndDispatchDueNotifications(),
-    );
+    if (_activeSubscribers == 1) {
+      syncDesktopTrayBehavior();
+      syncNextPrayerTrayStatus();
+      scheduleUpcomingPrayerAlarms();
+      _schedulerTimer ??= Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => checkAndDispatchDueNotifications(),
+      );
+    }
   }
 
   Future<void> syncNextPrayerTrayStatus({
@@ -64,7 +66,7 @@ class SystemNotificationService {
       final prayers = prayersOverride ??
           await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
       if (prayers.isEmpty) return;
-      final now = nowOverride ?? DateTime.now();
+      final now = nowOverride ?? PrayerTimesService.nowInLocation(loc);
       final marked =
           PrayerTimesService.markNextPrayer(prayers, referenceTime: now);
       final next = marked.firstWhere(
@@ -95,12 +97,31 @@ class SystemNotificationService {
     } catch (_) {}
   }
 
+  Future<void> cancelScheduledPrayerAlarms() async {
+    if (kIsWeb) return;
+    try {
+      final storage = await StorageService.getInstance();
+      final savedIds = storage.getScheduledAlarmIds();
+      final idsToClear = {
+        ...savedIds,
+        400, 401, 402, 403, 404, 405, 406, 407, 408,
+      };
+      for (final id in idsToClear) {
+        await PlatformNotifier.cancelScheduledNotification(id);
+      }
+      await storage.saveScheduledAlarmIds(const []);
+    } catch (_) {}
+  }
+
   Future<void> scheduleUpcomingPrayerAlarms() async {
     if (kIsWeb) return;
     try {
       final storage = await StorageService.getInstance();
-      if (!storage.systemNotificationsEnabled ||
-          !storage.prayerNotificationsEnabled) {
+      await cancelScheduledPrayerAlarms();
+      final anyEnabled = storage.prayerNotificationsEnabled ||
+          storage.qiyamReminderEnabled ||
+          storage.fastingReminderEnabled;
+      if (!storage.systemNotificationsEnabled || !anyEnabled) {
         return;
       }
       final baseLoc = storage.getCustomLocation() ??
@@ -114,20 +135,103 @@ class SystemNotificationService {
         storage.prayerCalculationMethodOverride,
       );
       final prayers = await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
-      final now = DateTime.now();
-      for (int i = 0; i < prayers.length; i++) {
-        final p = prayers[i];
-        if (p.nameEnglish == 'Sunrise') continue;
-        if (p.time.isAfter(now)) {
-          final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
-          await PlatformNotifier.scheduleNotification(
-            id: 400 + i,
-            title: 'حان الآن موعد أذان ${p.nameArabic}',
-            body: '${loc.shortDisplayName} • $timeStr',
-            scheduledTime: p.time,
+      final nowLocal = DateTime.now();
+      final cityNow = PrayerTimesService.nowInLocation(loc);
+      final scheduledIds = <int>[];
+
+      if (storage.prayerNotificationsEnabled) {
+        int futureCount = 0;
+
+        for (int i = 0; i < prayers.length; i++) {
+          final p = prayers[i];
+          if (p.nameEnglish == 'Sunrise') continue;
+          final triggerLocal = PrayerTimesService.toDeviceLocalTime(loc, p.time);
+          if (triggerLocal.isAfter(nowLocal)) {
+            futureCount++;
+            final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
+            final id = 400 + i;
+            final ok = await PlatformNotifier.scheduleNotification(
+              id: id,
+              title: 'حان الآن موعد أذان ${p.nameArabic}',
+              body: '${loc.shortDisplayName} • $timeStr',
+              scheduledTime: triggerLocal,
+            );
+            if (ok) scheduledIds.add(id);
+          }
+        }
+
+        // If all of today's prayers already passed (after Isha), schedule tomorrow's Fajr.
+        if (futureCount == 0 && prayers.isNotEmpty) {
+          final tomorrowFajr = PrayerTimesService.getTodayPrayerTimes(
+            location: loc,
+            date: cityNow.add(const Duration(days: 1)),
+            hanafiAsr: storage.useHanafiAsr,
+          ).firstWhere((p) => p.nameEnglish == 'Fajr', orElse: () => prayers.first);
+          final triggerLocal = PrayerTimesService.toDeviceLocalTime(
+            loc,
+            tomorrowFajr.time,
           );
+          if (triggerLocal.isAfter(nowLocal)) {
+            final timeStr = ArabicUtils.toArabicDigits(tomorrowFajr.formattedTime);
+            const fajrTomorrowId = 406;
+            final ok = await PlatformNotifier.scheduleNotification(
+              id: fajrTomorrowId,
+              title: 'حان الآن موعد أذان ${tomorrowFajr.nameArabic}',
+              body: '${loc.shortDisplayName} • $timeStr',
+              scheduledTime: triggerLocal,
+            );
+            if (ok) scheduledIds.add(fajrTomorrowId);
+          }
         }
       }
+
+      if (storage.qiyamReminderEnabled) {
+        final thirds = PrayerTimesService.computeNightThirds(prayers);
+        if (thirds != null) {
+          final qiyamLocal = PrayerTimesService.toDeviceLocalTime(
+            loc,
+            thirds.lastThirdStart,
+          );
+          if (qiyamLocal.isAfter(nowLocal)) {
+            const qiyamId = 407;
+            final ok = await PlatformNotifier.scheduleNotification(
+              id: qiyamId,
+              title: 'الثلث الأخير من الليل • وقت قيام الليل',
+              body: 'أقرب ما يكون الرب من العبد في جوف الليل الآخر — صلِّ ولو بركعتين',
+              scheduledTime: qiyamLocal,
+            );
+            if (ok) scheduledIds.add(qiyamId);
+          }
+        }
+      }
+
+      if (storage.fastingReminderEnabled) {
+        final tomorrow = cityNow.add(const Duration(days: 1));
+        final isMonOrThu = tomorrow.weekday == DateTime.monday ||
+            tomorrow.weekday == DateTime.thursday;
+        if (isMonOrThu) {
+          final reminderCityTime =
+              DateTime(cityNow.year, cityNow.month, cityNow.day, 20, 0);
+          final fastingLocal = PrayerTimesService.toDeviceLocalTime(
+            loc,
+            reminderCityTime,
+          );
+          if (fastingLocal.isAfter(nowLocal)) {
+            const fastingId = 408;
+            final dayName =
+                tomorrow.weekday == DateTime.monday ? 'الإثنين' : 'الخميس';
+            final ok = await PlatformNotifier.scheduleNotification(
+              id: fastingId,
+              title: 'تذكير صيام النافلة',
+              body: 'غداً $dayName — تُعرض الأعمال على الله في الإثنين والخميس',
+              scheduledTime: fastingLocal,
+            );
+            if (ok) scheduledIds.add(fastingId);
+          }
+        }
+      }
+
+      await storage.saveScheduledAlarmIds(scheduledIds);
     } catch (_) {}
   }
 
@@ -191,13 +295,29 @@ class SystemNotificationService {
     _isTicking = true;
     try {
       final storage = await StorageService.getInstance();
-      if (!storage.systemNotificationsEnabled) return;
+      final baseLoc = storage.getCustomLocation() ??
+          LocationsData.getLocation(
+            storage.selectedCountry,
+            storage.selectedCity,
+            storage.selectedGovernorate,
+          );
+      final loc = PrayerTimesService.applyMethodOverride(
+        baseLoc,
+        storage.prayerCalculationMethodOverride,
+      );
+      final cityNow = nowOverride ?? PrayerTimesService.nowInLocation(loc);
+      final prayers = prayersOverride ??
+          await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
+      await syncNextPrayerTrayStatus(
+        nowOverride: cityNow,
+        prayersOverride: prayers,
+      );
 
-      final now = nowOverride ?? DateTime.now();
+      if (!storage.systemNotificationsEnabled) return;
 
       // 1. Periodic Athkar system notification
       if (storage.floatingAthkarEnabled && AthkarData.floatingAthkar.isNotEmpty) {
-        final nowMs = now.millisecondsSinceEpoch;
+        final nowMs = (nowOverride ?? DateTime.now()).millisecondsSinceEpoch;
         final lastMs = storage.lastSystemDhikrNotificationMs;
         final intervalMs = storage.floatingIntervalMinutes.clamp(1, 120) * 60 * 1000;
 
@@ -206,43 +326,27 @@ class SystemNotificationService {
         } else if ((nowMs - lastMs) >= intervalMs) {
           final idx = storage.systemDhikrIndex % AthkarData.floatingAthkar.length;
           final dhikr = AthkarData.floatingAthkar[idx];
-          await storage.setLastSystemDhikrNotificationMs(nowMs);
-          await storage.setSystemDhikrIndex(
-            (idx + 1) % AthkarData.floatingAthkar.length,
-          );
           await showNotification(
             title: 'سَكِينة • ذِكْر وتذكرة',
             body: dhikr,
             id: 200 + idx,
             dispatcher: dispatcher,
           );
+          await storage.setLastSystemDhikrNotificationMs(nowMs);
+          await storage.setSystemDhikrIndex(
+            (idx + 1) % AthkarData.floatingAthkar.length,
+          );
         }
       }
 
       // 2. Prayer entry notifications (Fajr, Dhuhr, Asr, Maghrib, Isha)
       if (storage.prayerNotificationsEnabled) {
-        final baseLoc = storage.getCustomLocation() ??
-            LocationsData.getLocation(
-              storage.selectedCountry,
-              storage.selectedCity,
-              storage.selectedGovernorate,
-            );
-        final loc = PrayerTimesService.applyMethodOverride(
-          baseLoc,
-          storage.prayerCalculationMethodOverride,
-        );
-        final prayers = prayersOverride ??
-            await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
-        await syncNextPrayerTrayStatus(
-          nowOverride: now,
-          prayersOverride: prayers,
-        );
-        final dateKey = DateFormat('yyyy-MM-dd', 'en').format(now);
+        final dateKey = DateFormat('yyyy-MM-dd', 'en').format(cityNow);
 
         for (int i = 0; i < prayers.length; i++) {
           final p = prayers[i];
           if (p.nameEnglish == 'Sunrise') continue;
-          final diffSeconds = now.difference(p.time).inSeconds;
+          final diffSeconds = cityNow.difference(p.time).inSeconds;
           if (diffSeconds >= 0 &&
               diffSeconds <= 120 &&
               !storage.wasPrayerNotifiedToday(dateKey, p.nameEnglish)) {
@@ -258,6 +362,43 @@ class SystemNotificationService {
               await QuranAudioService().playPrayerAlertSound();
             }
           }
+        }
+      }
+
+      // 3. Optional Qiyam (last third) and Sunnah fasting reminders
+      final dateKey = DateFormat('yyyy-MM-dd', 'en').format(cityNow);
+      if (storage.qiyamReminderEnabled &&
+          !storage.wasPrayerNotifiedToday(dateKey, 'Qiyam')) {
+        final thirds = PrayerTimesService.computeNightThirds(prayers);
+        if (thirds != null) {
+          final diff = cityNow.difference(thirds.lastThirdStart).inSeconds;
+          if (diff >= 0 && diff <= 180) {
+            await storage.markPrayerNotifiedToday(dateKey, 'Qiyam');
+            await showNotification(
+              title: 'الثلث الأخير من الليل • قيام الليل',
+              body: 'حان وقت المناجاة والاستغفار بالأسحار',
+              id: 310,
+              dispatcher: dispatcher,
+            );
+          }
+        }
+      }
+      if (storage.fastingReminderEnabled &&
+          cityNow.hour == 20 &&
+          !storage.wasPrayerNotifiedToday(dateKey, 'FastingReminder')) {
+        final tomorrow = cityNow.add(const Duration(days: 1));
+        final isMonOrThu = tomorrow.weekday == DateTime.monday ||
+            tomorrow.weekday == DateTime.thursday;
+        if (isMonOrThu) {
+          await storage.markPrayerNotifiedToday(dateKey, 'FastingReminder');
+          final dayName =
+              tomorrow.weekday == DateTime.monday ? 'الإثنين' : 'الخميس';
+          await showNotification(
+            title: 'تذكير صيام النافلة',
+            body: 'غداً $dayName — تُعرض الأعمال على الله في الإثنين والخميس',
+            id: 311,
+            dispatcher: dispatcher,
+          );
         }
       }
     } catch (e) {

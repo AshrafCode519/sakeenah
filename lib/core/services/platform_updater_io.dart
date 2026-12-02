@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -6,7 +7,12 @@ import 'package:http/http.dart' as http;
 import '../../models/app_update_info.dart';
 
 class PlatformUpdater {
-  static const MethodChannel _androidChannel = MethodChannel('com.sakeenah.sakeenah/updater');
+  static const MethodChannel _androidChannel =
+      MethodChannel('com.sakeenah.sakeenah/updater');
+  static const MethodChannel _windowsWindowChannel =
+      MethodChannel('com.sakeenah.sakeenah/window');
+  static const MethodChannel _windowsNotifyChannel =
+      MethodChannel('com.sakeenah.sakeenah/notifications');
 
   static String get platformKey {
     if (Platform.isLinux) return 'linux';
@@ -29,9 +35,19 @@ class PlatformUpdater {
   static bool get supportsDirectDownload =>
       Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
-  static bool get supportsSilentInstall => Platform.isWindows;
+  static bool get supportsSilentInstall =>
+      Platform.isWindows && _isInstalledViaSetup();
 
-  /// Selects the most appropriate release asset for the current OS.
+  static bool _isInstalledViaSetup() {
+    try {
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      return File('$exeDir${Platform.pathSeparator}unins000.exe').existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Selects the most appropriate release asset for the current OS & install flavor.
   static UpdateAsset? pickBestAsset(List<UpdateAsset> assets) {
     if (assets.isEmpty) return null;
 
@@ -54,7 +70,12 @@ class PlatformUpdater {
           : findBySuffix(['.tar.gz', '.appimage', '.deb']);
     }
     if (Platform.isWindows) {
-      return findBySuffix(['.exe', '.msix', '-windows.zip', 'windows-x64.zip', '.zip']);
+      // If running as portable ZIP (no Inno Setup uninstaller alongside exe), prefer ZIP first.
+      if (!_isInstalledViaSetup() &&
+          Platform.resolvedExecutable.toLowerCase().endsWith('sakeenah.exe')) {
+        return findBySuffix(['windows-x64.zip', '-windows.zip', '.zip', '.exe', '.msix']);
+      }
+      return findBySuffix(['.exe', '.msix', 'windows-x64.zip', '-windows.zip', '.zip']);
     }
     if (Platform.isMacOS) {
       return findBySuffix(['.dmg', 'macos.zip', '.pkg']);
@@ -79,22 +100,42 @@ class PlatformUpdater {
     }
   }
 
+  static bool _isAllowedHttpUrl(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return false;
+    final scheme = uri.scheme.toLowerCase();
+    return (scheme == 'https' || scheme == 'http') && uri.host.isNotEmpty;
+  }
+
   static Future<bool> openUrl(String url) async {
+    if (!_isAllowedHttpUrl(url)) return false;
+    final sanitizedUrl = Uri.parse(url.trim()).toString();
     try {
       if (Platform.isAndroid) {
-        final ok = await _androidChannel.invokeMethod<bool>('openUrl', {'url': url});
+        final ok =
+            await _androidChannel.invokeMethod<bool>('openUrl', {'url': sanitizedUrl});
         return ok ?? false;
       }
       if (Platform.isLinux) {
-        await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
+        await Process.start('xdg-open', [sanitizedUrl],
+            mode: ProcessStartMode.detached);
         return true;
       }
       if (Platform.isWindows) {
-        await Process.start('cmd', ['/c', 'start', '', url], mode: ProcessStartMode.detached);
+        try {
+          final ok = await _windowsWindowChannel
+              .invokeMethod<bool>('openExternal', {'target': sanitizedUrl});
+          if (ok == true) return true;
+        } on MissingPluginException {
+          // Fallback to explorer (avoids cmd.exe shell parsing).
+        }
+        await Process.start('explorer.exe', [sanitizedUrl],
+            mode: ProcessStartMode.detached);
         return true;
       }
       if (Platform.isMacOS) {
-        await Process.start('open', [url], mode: ProcessStartMode.detached);
+        await Process.start('open', [sanitizedUrl],
+            mode: ProcessStartMode.detached);
         return true;
       }
     } catch (e) {
@@ -119,18 +160,21 @@ class PlatformUpdater {
     required void Function(int receivedBytes, int totalBytes) onProgress,
     bool Function()? isCancelled,
   }) async {
+    if (!_isAllowedHttpUrl(asset.downloadUrl)) return null;
     final client = http.Client();
     IOSink? sink;
-    File? targetFile;
+    File? partFile;
 
     try {
       final dir = await _resolveDownloadDirectory();
-      final safeName = asset.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-      targetFile = File('${dir.path}${Platform.pathSeparator}$safeName');
+      final safeName = asset.name.replaceAll(RegExp(r'[\\/:*?"<>|&^%;()]'), '_');
+      final finalPath = '${dir.path}${Platform.pathSeparator}$safeName';
+      partFile = File('$finalPath.part');
 
       final request = http.Request('GET', Uri.parse(asset.downloadUrl));
       request.headers['User-Agent'] = 'Sakeenah-App';
-      final response = await client.send(request).timeout(const Duration(seconds: 30));
+      final response =
+          await client.send(request).timeout(const Duration(seconds: 30));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return null;
@@ -138,15 +182,16 @@ class PlatformUpdater {
 
       final totalBytes = response.contentLength ?? asset.sizeBytes;
       int received = 0;
-      final fileSink = targetFile.openWrite();
+      final fileSink = partFile.openWrite();
       sink = fileSink;
 
-      await for (final chunk in response.stream) {
+      await for (final chunk
+          in response.stream.timeout(const Duration(seconds: 30))) {
         if (isCancelled != null && isCancelled()) {
           await fileSink.close();
           sink = null;
-          if (await targetFile.exists()) {
-            await targetFile.delete();
+          if (await partFile.exists()) {
+            await partFile.delete();
           }
           return null;
         }
@@ -158,13 +203,17 @@ class PlatformUpdater {
       await fileSink.flush();
       await fileSink.close();
       sink = null;
-      return targetFile.path;
+
+      final targetFile = File(finalPath);
+      if (await targetFile.exists()) await targetFile.delete();
+      await partFile.rename(finalPath);
+      return finalPath;
     } catch (e) {
       debugPrint('Update download error: $e');
       try {
         await sink?.close();
-        if (targetFile != null && await targetFile.exists()) {
-          await targetFile.delete();
+        if (partFile != null && await partFile.exists()) {
+          await partFile.delete();
         }
       } catch (_) {}
       return null;
@@ -185,6 +234,20 @@ class PlatformUpdater {
     }
   }
 
+  static Future<bool> verifyFileSha256(
+    String filePath,
+    String expectedSha256,
+  ) async {
+    final normalizedExpected = expectedSha256
+        .trim()
+        .toLowerCase()
+        .replaceFirst('sha256:', '');
+    if (normalizedExpected.isEmpty) return true;
+    final actual = await computeFileSha256(filePath);
+    if (actual == null) return false;
+    return actual.trim().toLowerCase() == normalizedExpected;
+  }
+
   static Future<bool> installSilentlyAndExit(String filePath) async {
     if (!Platform.isWindows) return false;
     try {
@@ -193,7 +256,10 @@ class PlatformUpdater {
         const ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/RESTARTAPPLICATIONS'],
         mode: ProcessStartMode.detached,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 350));
+      try {
+        await _windowsNotifyChannel.invokeMethod<bool>('exitApp');
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       exit(0);
     } catch (e) {
       debugPrint('Silent installer launch error: $e');
@@ -203,16 +269,25 @@ class PlatformUpdater {
 
   static Future<bool> openDownloadedFile(String filePath) async {
     try {
+      final absPath = File(filePath).absolute.path;
+      if (!await File(absPath).exists()) return false;
       if (Platform.isLinux) {
-        await Process.start('xdg-open', [filePath], mode: ProcessStartMode.detached);
+        await Process.start('xdg-open', [absPath],
+            mode: ProcessStartMode.detached);
         return true;
       }
       if (Platform.isWindows) {
-        await Process.start('cmd', ['/c', 'start', '', filePath], mode: ProcessStartMode.detached);
+        try {
+          final ok = await _windowsWindowChannel
+              .invokeMethod<bool>('openExternal', {'target': absPath});
+          if (ok == true) return true;
+        } on MissingPluginException {}
+        await Process.start('explorer.exe', [absPath],
+            mode: ProcessStartMode.detached);
         return true;
       }
       if (Platform.isMacOS) {
-        await Process.start('open', [filePath], mode: ProcessStartMode.detached);
+        await Process.start('open', [absPath], mode: ProcessStartMode.detached);
         return true;
       }
     } catch (e) {
@@ -223,17 +298,24 @@ class PlatformUpdater {
 
   static Future<bool> openContainingFolder(String filePath) async {
     try {
-      final parent = File(filePath).parent.path;
+      final file = File(filePath).absolute;
+      final parent = file.parent.path;
       if (Platform.isLinux) {
-        await Process.start('xdg-open', [parent], mode: ProcessStartMode.detached);
+        await Process.start('xdg-open', [parent],
+            mode: ProcessStartMode.detached);
         return true;
       }
       if (Platform.isWindows) {
-        await Process.start('explorer.exe', ['/select,$filePath'], mode: ProcessStartMode.detached);
+        await Process.start(
+          'explorer.exe',
+          ['/select,', file.path],
+          mode: ProcessStartMode.detached,
+        );
         return true;
       }
       if (Platform.isMacOS) {
-        await Process.start('open', ['-R', filePath], mode: ProcessStartMode.detached);
+        await Process.start('open', ['-R', file.path],
+            mode: ProcessStartMode.detached);
         return true;
       }
     } catch (e) {

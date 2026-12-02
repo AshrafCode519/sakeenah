@@ -1,46 +1,88 @@
 package com.sakeenah.sakeenah
 
 import android.Manifest
-import android.app.AlarmManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     private val updaterChannelName = "com.sakeenah.sakeenah/updater"
     private val notificationsChannelName = "com.sakeenah.sakeenah/notifications"
-    private val notificationChannelId = "sakeenah_system_notifications"
+    private val notificationPermRequestCode = 1001
+    private var pendingPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        AlarmScheduler.ensureChannels(this)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, updaterChannelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "openUrl") {
-                    val url = call.argument<String>("url")
-                    if (url.isNullOrBlank()) {
-                        result.success(false)
-                        return@setMethodCallHandler
+                when (call.method) {
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url.isNullOrBlank()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val parsed = Uri.parse(url.trim())
+                            val scheme = parsed.scheme?.lowercase()
+                            if (scheme != "https" && scheme != "http") {
+                                result.success(false)
+                                return@setMethodCallHandler
+                            }
+                            val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(intent)
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.success(false)
+                    "getStoragePaths" -> {
+                        result.success(
+                            mapOf(
+                                "filesDir" to filesDir.absolutePath,
+                                "cacheDir" to cacheDir.absolutePath
+                            )
+                        )
                     }
-                } else {
-                    result.notImplemented()
+                    "saveImageToGallery" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName") ?: "sakeenah_card.png"
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        result.success(saveImageToDeviceGallery(bytes, fileName))
+                    }
+                    "shareText" -> {
+                        val title = call.argument<String>("title") ?: "سَكِينة"
+                        val text = call.argument<String>("text") ?: ""
+                        result.success(launchShareText(title, text))
+                    }
+                    "shareImage" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName") ?: "sakeenah_card.png"
+                        val caption = call.argument<String>("caption") ?: ""
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        result.success(launchShareImage(bytes, fileName, caption))
+                    }
+                    else -> result.notImplemented()
                 }
             }
 
@@ -48,136 +90,167 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "requestPermission" -> {
-                        result.success(ensureNotificationPermission())
+                        requestNotificationPermissionAsync(result)
                     }
                     "showNotification" -> {
                         val title = call.argument<String>("title") ?: "سَكِينة"
                         val body = call.argument<String>("body") ?: ""
                         val id = call.argument<Int>("id") ?: 100
-                        result.success(showSystemNotification(title, body, id))
+                        val isPrayer = id in 300..309 || id in 400..406
+                        result.success(
+                            AlarmScheduler.showNotification(
+                                context = this,
+                                title = title,
+                                body = body,
+                                id = id,
+                                isPrayerAlarm = isPrayer
+                            )
+                        )
                     }
                     "scheduleNotification" -> {
                         val title = call.argument<String>("title") ?: "سَكِينة"
                         val body = call.argument<String>("body") ?: ""
-                        val id = call.argument<Int>("id") ?: 300
+                        val id = call.argument<Int>("id") ?: 400
                         val triggerAtMs = call.argument<Number>("triggerAtMs")?.toLong() ?: 0L
-                        result.success(scheduleBackgroundAlarm(title, body, id, triggerAtMs))
+                        result.success(
+                            AlarmScheduler.scheduleAlarm(
+                                context = this,
+                                id = id,
+                                title = title,
+                                body = body,
+                                triggerAtMs = triggerAtMs,
+                                persist = true
+                            )
+                        )
                     }
                     "cancelScheduledNotification" -> {
-                        val id = call.argument<Int>("id") ?: 300
-                        result.success(cancelScheduledAlarm(id))
+                        val id = call.argument<Int>("id") ?: 400
+                        result.success(AlarmScheduler.cancelAlarm(this, id))
                     }
                     else -> result.notImplemented()
                 }
             }
     }
 
-    private fun ensureNotificationPermission(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
-                return false
-            }
+    private fun requestNotificationPermissionAsync(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            result.success(true)
+            return
         }
-        return true
+        val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            result.success(true)
+            return
+        }
+        if (pendingPermissionResult != null) {
+            pendingPermissionResult?.success(false)
+            pendingPermissionResult = null
+        }
+        pendingPermissionResult = result
+        requestPermissions(
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            notificationPermRequestCode
+        )
     }
 
-    private fun showSystemNotification(title: String, body: String, id: Int): Boolean {
-        if (!ensureNotificationPermission()) {
-            return false
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notificationPermRequestCode) {
+            val granted =
+                grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingPermissionResult?.success(granted)
+            pendingPermissionResult = null
         }
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            ?: return false
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                notificationChannelId,
-                "إشعارات سَكِينة والأذكار والمواقيت",
-                NotificationManager.IMPORTANCE_HIGH
-            )
-            channel.description = "تنبيهات الأذكار الدورية ومواقيت الصلاة"
-            manager.createNotificationChannel(channel)
-        }
-
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-        val pendingIntent = if (launchIntent != null) {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    private fun saveImageToDeviceGallery(bytes: ByteArray, fileName: String): String? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + File.separator + "Sakeenah"
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                "Pictures/Sakeenah/$fileName"
             } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
+                val picDir = File(filesDir, "Pictures")
+                if (!picDir.exists()) picDir.mkdirs()
+                val file = File(picDir, fileName)
+                FileOutputStream(file).use {
+                    it.write(bytes)
+                    it.flush()
+                }
+                file.absolutePath
             }
-            PendingIntent.getActivity(this, 0, launchIntent, flags)
-        } else {
+        } catch (_: Exception) {
             null
         }
-
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, notificationChannelId)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-
-        builder
-            .setSmallIcon(applicationInfo.icon)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-
-        if (pendingIntent != null) {
-            builder.setContentIntent(pendingIntent)
-        }
-
-        manager.notify(id, builder.build())
-        return true
     }
 
-    private fun scheduleBackgroundAlarm(
-        title: String,
-        body: String,
-        id: Int,
-        triggerAtMs: Long
-    ): Boolean {
-        if (triggerAtMs <= System.currentTimeMillis()) return false
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
-
-        val intent = Intent(this, NotificationAlarmReceiver::class.java).apply {
-            putExtra("title", title)
-            putExtra("body", body)
-            putExtra("id", id)
+    private fun launchShareText(title: String, text: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(intent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
         }
-
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
-        val pendingIntent = PendingIntent.getBroadcast(this, id, intent, flags)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
-        } else {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
-        }
-        return true
     }
 
-    private fun cancelScheduledAlarm(id: Int): Boolean {
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
-        val intent = Intent(this, NotificationAlarmReceiver::class.java)
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_NO_CREATE
+    private fun launchShareImage(bytes: ByteArray, fileName: String, caption: String): Boolean {
+        return try {
+            val shareDir = File(cacheDir, "shared_cards")
+            if (!shareDir.exists()) shareDir.mkdirs()
+            val outFile = File(shareDir, fileName)
+            FileOutputStream(outFile).use {
+                it.write(bytes)
+                it.flush()
+            }
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                outFile
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (caption.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, "مشاركة بطاقة الآية").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
         }
-        val existing = PendingIntent.getBroadcast(this, id, intent, flags)
-        if (existing != null) {
-            alarmManager.cancel(existing)
-            existing.cancel()
-        }
-        return true
     }
 }

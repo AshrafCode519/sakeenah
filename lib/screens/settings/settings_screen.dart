@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../core/services/audio_service.dart';
 import '../../core/services/card_exporter.dart';
+import '../../core/services/desktop_window_service.dart';
 import '../../core/services/prayer_times_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/system_notification_service.dart';
@@ -35,6 +37,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _systemNotificationsEnabled = true;
   bool _prayerNotificationsEnabled = true;
   bool _athanSoundEnabled = true;
+  bool _qiyamReminderEnabled = false;
+  bool _fastingReminderEnabled = false;
+  bool _hanafiAsr = false;
+  int _hijriOffsetDays = 0;
   bool _minimizeToTray = true;
   bool _doublePageDesktop = true;
   bool _tajweedColorsEnabled = false;
@@ -86,6 +92,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _systemNotificationsEnabled = storage.systemNotificationsEnabled;
       _prayerNotificationsEnabled = storage.prayerNotificationsEnabled;
       _athanSoundEnabled = storage.athanSoundEnabled;
+      _qiyamReminderEnabled = storage.qiyamReminderEnabled;
+      _fastingReminderEnabled = storage.fastingReminderEnabled;
+      _hanafiAsr = storage.useHanafiAsr;
+      _hijriOffsetDays = storage.hijriOffsetDays;
       _minimizeToTray = storage.minimizeToTrayOnClose;
       _doublePageDesktop = storage.doublePageDesktopMushaf;
       _tajweedColorsEnabled = storage.tajweedColorsEnabled;
@@ -118,9 +128,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
 
     if (result.hasUpdate && result.updateInfo != null) {
-      await UpdateDialog.show(context, result.updateInfo!);
+      DesktopWindowService.availableUpdate.value = result.updateInfo;
+      await UpdateDialog.show(
+        context,
+        result.updateInfo!,
+        onSkipped: () {
+          DesktopWindowService.availableUpdate.value = null;
+          if (mounted) {
+            setState(() => _cachedAvailableUpdate = null);
+          }
+        },
+      );
       return;
     }
+    DesktopWindowService.availableUpdate.value = null;
 
     final message = result.status == UpdateCheckStatus.upToDate
         ? 'أنت تستخدم أحدث إصدار من سَكِينة (${ArabicUtils.toArabicDigits(UpdateService.currentVersion)})'
@@ -147,18 +168,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'sakeenah_backup_$stamp.json',
     );
 
+    final isContentUri =
+        savedPath != null && savedPath.startsWith('content://');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           savedPath != null
-              ? 'تم حفظ النسخة الاحتياطية ونسخها للحافظة:\n$savedPath'
+              ? (isContentUri
+                  ? 'تم حفظ النسخة الاحتياطية ونسخها للحافظة'
+                  : 'تم حفظ النسخة الاحتياطية ونسخها للحافظة:\n$savedPath')
               : 'تم نسخ النسخة الاحتياطية (JSON) إلى الحافظة بنجاح',
           style: AppTypography.cairo(fontSize: 12.5),
         ),
         backgroundColor: AppColors.success,
         behavior: SnackBarBehavior.floating,
-        action: savedPath != null
+        action: (savedPath != null && !isContentUri)
             ? SnackBarAction(
                 label: 'فتح المجلد',
                 textColor: Colors.white,
@@ -170,42 +195,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _importBackup() async {
-    final controller = TextEditingController();
     final raw = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          'استعادة نسخة احتياطية (JSON)',
-          style: AppTypography.cairo(fontWeight: FontWeight.bold),
-        ),
-        content: SizedBox(
-          width: 440,
-          child: TextField(
-            controller: controller,
-            maxLines: 8,
-            decoration: InputDecoration(
-              hintText: 'الصق محتوى ملف النسخة الاحتياطية JSON هنا...',
-              hintStyle: AppTypography.cairo(fontSize: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('إلغاء', style: AppTypography.cairo()),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            onPressed: () => Navigator.pop(ctx, controller.text),
-            child: Text('استعادة', style: AppTypography.cairo(color: Colors.white)),
-          ),
-        ],
-      ),
+      builder: (_) => const _ImportBackupDialog(),
     );
-    controller.dispose();
 
     if (raw == null || raw.trim().isEmpty) return;
     final storage = await StorageService.getInstance();
@@ -384,6 +377,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     Padding(
                       padding: const EdgeInsets.all(14),
                       child: DropdownButtonFormField<int>(
+                        isExpanded: true,
                         initialValue: _calculationMethodOverride,
                         decoration: InputDecoration(
                           labelText: 'تخصيص طريقة الحساب الفقهية:',
@@ -395,15 +389,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         items: PrayerTimesService.availableCalculationMethods
                             .map((m) => DropdownMenuItem(
                                   value: m.methodId,
-                                  child: Text(m.nameArabic, style: AppTypography.cairo(fontSize: 13)),
+                                  child: Text(
+                                    m.nameArabic,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.cairo(fontSize: 13),
+                                  ),
                                 ))
                             .toList(),
                         onChanged: (val) async {
                           if (val == null) return;
                           final storage = await StorageService.getInstance();
                           await storage.setPrayerCalculationMethodOverride(val);
+                          await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
                           await _loadSettings();
                         },
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.balance_rounded, color: AppColors.primary),
+                      title: Text('المذهب الحنفي لوقت العصر', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('تأخير صلاة العصر إلى مثلي الظل', style: AppTypography.cairo(fontSize: 12)),
+                      value: _hanafiAsr,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (val) async {
+                        setState(() => _hanafiAsr = val);
+                        final storage = await StorageService.getInstance();
+                        await storage.setUseHanafiAsr(val);
+                        await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.calendar_today_rounded, color: AppColors.primary),
+                      title: Text('تعديل التاريخ الهجري', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('تعويض فرق رؤية الهلال (± يومين)', style: AppTypography.cairo(fontSize: 12)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.remove_circle_outline_rounded),
+                            onPressed: _hijriOffsetDays > -2
+                                ? () async {
+                                    final next = _hijriOffsetDays - 1;
+                                    setState(() => _hijriOffsetDays = next);
+                                    final storage = await StorageService.getInstance();
+                                    await storage.setHijriOffsetDays(next);
+                                  }
+                                : null,
+                          ),
+                          Text(
+                            _hijriOffsetDays == 0
+                                ? '٠'
+                                : '${_hijriOffsetDays > 0 ? '+' : ''}${ArabicUtils.toArabicDigits(_hijriOffsetDays)}',
+                            style: AppTypography.cairo(fontWeight: FontWeight.bold),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add_circle_outline_rounded),
+                            onPressed: _hijriOffsetDays < 2
+                                ? () async {
+                                    final next = _hijriOffsetDays + 1;
+                                    setState(() => _hijriOffsetDays = next);
+                                    final storage = await StorageService.getInstance();
+                                    await storage.setHijriOffsetDays(next);
+                                  }
+                                : null,
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -435,6 +490,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: _selectedReciter,
                         decoration: InputDecoration(
                           filled: true,
@@ -445,7 +501,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         items: QuranAudioService.availableReciters.entries.map((e) {
                           return DropdownMenuItem(
                             value: e.key,
-                            child: Text(e.value, style: AppTypography.cairo(fontSize: 14)),
+                            child: Text(
+                              e.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.cairo(fontSize: 13.5),
+                            ),
                           );
                         }).toList(),
                         onChanged: (val) async {
@@ -504,8 +565,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await storage.setSystemNotificationsEnabled(val);
                         if (val) {
                           await SystemNotificationService.instance.requestPermissions();
-                          await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
                         }
+                        await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
                       },
                     ),
                     const Divider(height: 1),
@@ -533,6 +594,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         setState(() => _athanSoundEnabled = val);
                         final storage = await StorageService.getInstance();
                         await storage.setAthanSoundEnabled(val);
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.nights_stay_rounded, color: AppColors.primary),
+                      title: Text('تذكير قيام الليل (الثلث الأخير)', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('تنبيه هادئ عند دخول وقت السَّحَر والمناجاة', style: AppTypography.cairo(fontSize: 12)),
+                      value: _qiyamReminderEnabled,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (val) async {
+                        setState(() => _qiyamReminderEnabled = val);
+                        final storage = await StorageService.getInstance();
+                        await storage.setQiyamReminderEnabled(val);
+                        await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.wb_twilight_rounded, color: AppColors.primary),
+                      title: Text('تذكير صيام الإثنين والخميس', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('تذكير مسائي قبل يومي صيام النافلة الأسبوعيين', style: AppTypography.cairo(fontSize: 12)),
+                      value: _fastingReminderEnabled,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (val) async {
+                        setState(() => _fastingReminderEnabled = val);
+                        final storage = await StorageService.getInstance();
+                        await storage.setFastingReminderEnabled(val);
+                        await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
                       },
                     ),
                     const Divider(height: 1),
@@ -638,6 +727,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       trailing: const Icon(Icons.download_rounded, size: 18),
                       onTap: _exportBackup,
                     ),
+                    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.share_rounded, color: AppColors.primary),
+                        title: Text('مشاركة النسخة الاحتياطية نصياً', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                        subtitle: Text('إرسال بيانات النسخة الاحتياطية عبر التطبيقات', style: AppTypography.cairo(fontSize: 12)),
+                        trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                        onTap: () async {
+                          final storage = await StorageService.getInstance();
+                          final jsonStr = storage.exportBackupJson();
+                          final ok = await CardExporter.shareText(
+                            'نسخة سَكِينة الاحتياطية',
+                            jsonStr,
+                          );
+                          if (!ok && context.mounted) {
+                            await Clipboard.setData(ClipboardData(text: jsonStr));
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('تم نسخ النسخة الاحتياطية للحافظة', style: AppTypography.cairo()),
+                                backgroundColor: AppColors.primary,
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.restore_rounded, color: AppColors.goldDark),
@@ -780,7 +896,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   children: [
                     Text(
-                      'تطبيق سَكينة • الإصدار النوعي ٣.٠',
+                      'تطبيق سَكينة • الإصدار النوعي ${ArabicUtils.toArabicDigits(UpdateService.currentVersion)}',
+                      textAlign: TextAlign.center,
                       style: AppTypography.amiri(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -813,6 +930,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         ),
       ),
+    );
+  }
+}
+
+class _ImportBackupDialog extends StatefulWidget {
+  const _ImportBackupDialog();
+
+  @override
+  State<_ImportBackupDialog> createState() => _ImportBackupDialogState();
+}
+
+class _ImportBackupDialogState extends State<_ImportBackupDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        'استعادة نسخة احتياطية (JSON)',
+        style: AppTypography.cairo(fontWeight: FontWeight.bold),
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: TextField(
+            controller: _controller,
+            maxLines: 8,
+            decoration: InputDecoration(
+              hintText: 'الصق محتوى ملف النسخة الاحتياطية JSON هنا...',
+              hintStyle: AppTypography.cairo(fontSize: 12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('إلغاء', style: AppTypography.cairo()),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text('استعادة', style: AppTypography.cairo(color: Colors.white)),
+        ),
+      ],
     );
   }
 }

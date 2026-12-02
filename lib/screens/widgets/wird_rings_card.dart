@@ -10,7 +10,6 @@ class WirdRingsCard extends StatelessWidget {
   final int tasbihCount;
   final int streakDays;
   final int? khatmahPercent;
-  final VoidCallback? onRefresh;
   final VoidCallback? onMorningTap;
   final VoidCallback? onEveningTap;
   final VoidCallback? onQuranTap;
@@ -25,7 +24,6 @@ class WirdRingsCard extends StatelessWidget {
     required this.tasbihCount,
     this.streakDays = 0,
     this.khatmahPercent,
-    this.onRefresh,
     this.onMorningTap,
     this.onEveningTap,
     this.onQuranTap,
@@ -68,33 +66,42 @@ class WirdRingsCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.gold.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.incomplete_circle_rounded, color: AppColors.gold, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'حلقات الورد اليومي',
-                    style: AppTypography.cairo(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? AppColors.goldLight : AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (streakDays > 0) ...[
+              Expanded(
+                child: Row(
+                  children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.gold.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.incomplete_circle_rounded, color: AppColors.gold, size: 22),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'حلقات الورد اليومي',
+                        style: AppTypography.cairo(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.primary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (streakDays > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                       decoration: BoxDecoration(
                         color: AppColors.gold.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(20),
@@ -103,12 +110,12 @@ class WirdRingsCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(Icons.local_fire_department_rounded,
-                              size: 14, color: AppColors.goldDark),
+                              size: 13, color: AppColors.goldDark),
                           const SizedBox(width: 3),
                           Text(
                             '${ArabicUtils.toArabicDigits(streakDays)} ي',
                             style: AppTypography.cairo(
-                              fontSize: 11,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.bold,
                               color: isDark ? AppColors.goldLight : AppColors.goldDark,
                             ),
@@ -116,10 +123,8 @@ class WirdRingsCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 6),
-                  ],
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(
                       color: AppColors.primary.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(20),
@@ -128,7 +133,7 @@ class WirdRingsCard extends StatelessWidget {
                     child: Text(
                       '${ArabicUtils.toArabicDigits((progress * 100).round())}% مكتمل',
                       style: AppTypography.cairo(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.bold,
                         color: AppColors.primaryAccent,
                       ),
@@ -141,45 +146,52 @@ class WirdRingsCard extends StatelessWidget {
           const SizedBox(height: 16),
           // 4 Ring Items in a Grid
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _buildWirdItem(
-                context,
-                title: 'أذكار الصباح',
-                isDone: morningDone,
-                progressValue: morningDone ? 1.0 : 0.0,
-                icon: Icons.wb_sunny_rounded,
-                color: Colors.amber,
-                onTap: onMorningTap,
+              Expanded(
+                child: _buildWirdItem(
+                  context,
+                  title: 'أذكار الصباح',
+                  isDone: morningDone,
+                  progressValue: morningDone ? 1.0 : 0.0,
+                  icon: Icons.wb_sunny_rounded,
+                  color: Colors.amber,
+                  onTap: onMorningTap,
+                ),
               ),
-              _buildWirdItem(
-                context,
-                title: 'أذكار المساء',
-                isDone: eveningDone,
-                progressValue: eveningDone ? 1.0 : 0.0,
-                icon: Icons.nightlight_round,
-                color: Colors.indigoAccent,
-                onTap: onEveningTap,
+              Expanded(
+                child: _buildWirdItem(
+                  context,
+                  title: 'أذكار المساء',
+                  isDone: eveningDone,
+                  progressValue: eveningDone ? 1.0 : 0.0,
+                  icon: Icons.nightlight_round,
+                  color: Colors.indigoAccent,
+                  onTap: onEveningTap,
+                ),
               ),
-              _buildWirdItem(
-                context,
-                title: 'ورد القرآن',
-                subtitle: '${ArabicUtils.toArabicDigits(quranPages)} / ٤ ص',
-                isDone: quranPages >= 4,
-                progressValue: (quranPages / 4).clamp(0.0, 1.0),
-                icon: Icons.menu_book_rounded,
-                color: AppColors.primaryAccent,
-                onTap: onQuranTap,
+              Expanded(
+                child: _buildWirdItem(
+                  context,
+                  title: 'ورد القرآن',
+                  subtitle: '${ArabicUtils.toArabicDigits(quranPages)} / ٤ ص',
+                  isDone: quranPages >= 4,
+                  progressValue: (quranPages / 4).clamp(0.0, 1.0),
+                  icon: Icons.menu_book_rounded,
+                  color: AppColors.primaryAccent,
+                  onTap: onQuranTap,
+                ),
               ),
-              _buildWirdItem(
-                context,
-                title: 'التسبيح',
-                subtitle: '${ArabicUtils.toArabicDigits(tasbihCount)} / ١٠٠',
-                isDone: tasbihCount >= 100,
-                progressValue: (tasbihCount / 100).clamp(0.0, 1.0),
-                icon: Icons.fingerprint_rounded,
-                color: AppColors.gold,
-                onTap: onTasbihTap,
+              Expanded(
+                child: _buildWirdItem(
+                  context,
+                  title: 'التسبيح',
+                  subtitle: '${ArabicUtils.toArabicDigits(tasbihCount)} / ١٠٠',
+                  isDone: tasbihCount >= 100,
+                  progressValue: (tasbihCount / 100).clamp(0.0, 1.0),
+                  icon: Icons.fingerprint_rounded,
+                  color: AppColors.gold,
+                  onTap: onTasbihTap,
+                ),
               ),
             ],
           ),
@@ -198,22 +210,29 @@ class WirdRingsCard extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.auto_stories_rounded, size: 18, color: AppColors.gold),
-                        const SizedBox(width: 8),
-                        Text(
-                          khatmahPercent != null
-                              ? 'خطة الختمة (${ArabicUtils.toArabicDigits(khatmahPercent!)}%) وسجل الالتزام'
-                              : 'مُخطّط الختمة الذكي وسجل الالتزام',
-                          style: AppTypography.cairo(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? AppColors.goldLight : AppColors.primary,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Icon(Icons.auto_stories_rounded, size: 18, color: AppColors.gold),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              khatmahPercent != null
+                                  ? 'خطة الختمة (${ArabicUtils.toArabicDigits(khatmahPercent!)}%) وسجل الالتزام'
+                                  : 'مُخطّط الختمة الذكي وسجل الالتزام',
+                              style: AppTypography.cairo(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? AppColors.goldLight : AppColors.primary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 6),
                     const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: AppColors.gold),
                   ],
                 ),
@@ -276,8 +295,11 @@ class WirdRingsCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: AppTypography.cairo(
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 color: isDark ? Colors.white70 : AppColors.textDark,
               ),

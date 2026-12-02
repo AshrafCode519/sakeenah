@@ -28,5 +28,7 @@ class PlatformNotifier {
   }) async =>
       false;
 
+  static Future<bool> cancelScheduledNotification(int id) async => false;
+
   static Future<bool> exitApp() async => false;
 }

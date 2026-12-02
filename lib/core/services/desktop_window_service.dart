@@ -18,7 +18,7 @@ class DesktopWindowService {
   static final ValueNotifier<int> navigationRefreshTick = ValueNotifier<int>(0);
   static final ValueNotifier<AppUpdateInfo?> availableUpdate =
       ValueNotifier<AppUpdateInfo?>(null);
-  static void Function(String command)? onMediaCommand;
+  static Future<void> Function(String command)? onMediaCommand;
 
   static bool _initialized = false;
 
@@ -39,7 +39,10 @@ class DesktopWindowService {
           final args = call.arguments;
           final cmd = args is Map ? args['command'] : null;
           if (cmd is String && cmd.isNotEmpty) {
-            onMediaCommand?.call(cmd);
+            final handler = onMediaCommand;
+            if (handler != null) {
+              handler(cmd).catchError((_) {});
+            }
           }
         }
       });
@@ -118,6 +121,12 @@ class DesktopWindowService {
     } on MissingPluginException {
       // Ignored in headless tests.
     } catch (_) {}
+  }
+
+  static void resetForTests() {
+    _initialized = false;
+    onMediaCommand = null;
+    availableUpdate.value = null;
   }
 
   static void notifyNavigationReturn() {

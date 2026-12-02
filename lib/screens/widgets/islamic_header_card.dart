@@ -12,6 +12,7 @@ class IslamicHeaderCard extends StatelessWidget {
   final VoidCallback? onBookmarkResume;
   final int bookmarkSurahNumber;
   final int bookmarkAyahNumber;
+  final int hijriOffsetDays;
   final LocationModel? location;
   final PrayerTimeItem? nextPrayerOverride;
 
@@ -21,19 +22,24 @@ class IslamicHeaderCard extends StatelessWidget {
     this.onBookmarkResume,
     this.bookmarkSurahNumber = 1,
     this.bookmarkAyahNumber = 1,
+    this.hijriOffsetDays = 0,
     this.location,
     this.nextPrayerOverride,
   });
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final hijriDate = PrayerTimesService.getApproximateHijriDate(now);
+    final now = location != null
+        ? PrayerTimesService.nowInLocation(location!)
+        : DateTime.now();
     final nextPrayer = nextPrayerOverride ??
         () {
           final prayers = PrayerTimesService.getTodayPrayerTimes(location: location, date: now);
           return prayers.firstWhere((p) => p.isNext, orElse: () => prayers.first);
         }();
+    final hijriDate = (hijriOffsetDays == 0 ? nextPrayer.hijriDate : null) ??
+        PrayerTimesService.getVerifiedHijriDateForNow(now, offsetDays: hijriOffsetDays) ??
+        PrayerTimesService.getApproximateHijriDate(now, offsetDays: hijriOffsetDays);
 
     final surahName = QuranData.allSurahs.firstWhere(
       (s) => s.number == bookmarkSurahNumber,
@@ -77,26 +83,33 @@ class IslamicHeaderCard extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CustomPaint(
-                              painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.2),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CustomPaint(
+                                painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.2),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            hijriDate,
-                            style: AppTypography.cairo(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.goldLight,
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                hijriDate,
+                                style: AppTypography.cairo(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.goldLight,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
@@ -105,6 +118,7 @@ class IslamicHeaderCard extends StatelessWidget {
                           border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
                         ),
                         child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(Icons.access_time_rounded, color: AppColors.goldLight, size: 14),
                             const SizedBox(width: 5),
@@ -196,39 +210,47 @@ class IslamicHeaderCard extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.bookmark_rounded, color: AppColors.primaryDark, size: 22),
-                              const SizedBox(width: 8),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'موضع القراءة الحالي',
-                                    style: AppTypography.cairo(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.primaryDark.withValues(alpha: 0.8),
-                                    ),
+                          Expanded(
+                            child: Row(
+                              children: [
+                                const Icon(Icons.bookmark_rounded, color: AppColors.primaryDark, size: 22),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'موضع القراءة الحالي',
+                                        style: AppTypography.cairo(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppColors.primaryDark.withValues(alpha: 0.8),
+                                        ),
+                                      ),
+                                      Text(
+                                        'سورة $surahName • آية ${ArabicUtils.toArabicDigits(bookmarkAyahNumber)}',
+                                        style: AppTypography.cairo(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppColors.primaryDark,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    'سورة $surahName • آية ${ArabicUtils.toArabicDigits(bookmarkAyahNumber)}',
-                                    style: AppTypography.cairo(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.primaryDark,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
                                 'متابعة الورد',
                                 style: AppTypography.cairo(
-                                  fontSize: 13,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.primaryDark,
                                 ),

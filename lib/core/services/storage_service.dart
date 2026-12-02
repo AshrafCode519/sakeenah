@@ -3,10 +3,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/khatmah_plan.dart';
 import '../../models/location_model.dart';
 import '../../models/quran_bookmark.dart';
+import 'audio_service.dart';
 
 class StorageService {
   static StorageService? _instance;
   static SharedPreferences? _prefs;
+  Future<void> _writeQueue = Future<void>.value();
 
   StorageService._();
 
@@ -20,6 +22,13 @@ class StorageService {
   static void resetForTests() {
     _instance = null;
     _prefs = null;
+  }
+
+  Future<T> _enqueueWrite<T>(Future<T> Function() action) {
+    final prev = _writeQueue;
+    final next = prev.catchError((_) {}).then((_) => action());
+    _writeQueue = next.then((_) {}, onError: (_) {});
+    return next;
   }
 
   // --- Khatmah & Reading Bookmark ---
@@ -42,12 +51,14 @@ class StorageService {
   String? get masbahaDhikr => _prefs?.getString('masbaha_dhikr');
   bool get masbahaVibration => _prefs?.getBool('masbaha_vibration') ?? true;
 
-  Future<void> incrementTasbih() async {
-    final total = totalTasbihCount + 1;
-    final daily = dailyTasbihCount + 1;
-    await _prefs?.setInt('total_tasbih_count', total);
-    await _prefs?.setInt('daily_tasbih_${_todayKey()}', daily);
-    await _syncTodayHistory();
+  Future<void> incrementTasbih() {
+    return _enqueueWrite(() async {
+      final total = totalTasbihCount + 1;
+      final daily = dailyTasbihCount + 1;
+      await _prefs?.setInt('total_tasbih_count', total);
+      await _prefs?.setInt('daily_tasbih_${_todayKey()}', daily);
+      await _syncTodayHistory();
+    });
   }
 
   Future<void> saveMasbahaState({
@@ -89,21 +100,26 @@ class StorageService {
     await _syncTodayHistory();
   }
 
-  Future<void> markQuranPageRead(int pageNumber) async {
-    final key = 'wird_quran_pages_${_todayKey()}';
-    final pages = (_prefs?.getStringList(key) ?? <String>[]).toSet();
-    final pageStr = pageNumber.toString();
-    if (!pages.contains(pageStr)) {
-      pages.add(pageStr);
-      await _prefs?.setStringList(key, pages.toList());
-      await _syncTodayHistory();
-    }
-    await advanceKhatmahIfAhead(pageNumber);
+  Future<void> markQuranPageRead(int pageNumber) {
+    return _enqueueWrite(() async {
+      final key = 'wird_quran_pages_${_todayKey()}';
+      final pages = (_prefs?.getStringList(key) ?? <String>[]).toSet();
+      final pageStr = pageNumber.toString();
+      if (!pages.contains(pageStr)) {
+        pages.add(pageStr);
+        await _prefs?.setStringList(key, pages.toList());
+        await _syncTodayHistory();
+      }
+      await advanceKhatmahIfAhead(pageNumber);
+    });
   }
 
-  Future<void> addDailyQuranPage() async {
-    final current = _prefs?.getInt('wird_quran_${_todayKey()}') ?? 0;
-    await _prefs?.setInt('wird_quran_${_todayKey()}', current + 1);
+  Future<void> addDailyQuranPage() {
+    return _enqueueWrite(() async {
+      final current = _prefs?.getInt('wird_quran_${_todayKey()}') ?? 0;
+      await _prefs?.setInt('wird_quran_${_todayKey()}', current + 1);
+      await _syncTodayHistory();
+    });
   }
 
   // --- Daily Athkar Progress ---
@@ -334,8 +350,16 @@ class StorageService {
   }
 
   // --- Persisted Offline Tafseer Cache ---
-  Map<int, String> loadPersistedTafseerMap() {
-    final raw = _prefs?.getString('persisted_tafseer_cache_v1');
+  String _tafseerStorageKey(String edition) {
+    if (edition == 'ar.muyassar' || edition.trim().isEmpty) {
+      return 'persisted_tafseer_cache_v1';
+    }
+    final safe = edition.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return 'persisted_tafseer_edition_$safe';
+  }
+
+  Map<int, String> loadPersistedTafseerMap({String edition = 'ar.muyassar'}) {
+    final raw = _prefs?.getString(_tafseerStorageKey(edition));
     if (raw == null || raw.isEmpty) return {};
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -352,14 +376,21 @@ class StorageService {
     }
   }
 
-  Future<void> savePersistedTafseerBatch(Map<int, String> entries) async {
-    if (entries.isEmpty) return;
-    final current = loadPersistedTafseerMap();
-    current.addAll(entries);
-    // Keep cache bounded (~6236 max is fine, guard against corrupt huge bloat)
-    final serialized = <String, String>{};
-    current.forEach((k, v) => serialized[k.toString()] = v);
-    await _prefs?.setString('persisted_tafseer_cache_v1', jsonEncode(serialized));
+  Future<void> savePersistedTafseerBatch(
+    Map<int, String> entries, {
+    String edition = 'ar.muyassar',
+  }) {
+    if (entries.isEmpty) return Future<void>.value();
+    return _enqueueWrite(() async {
+      final current = loadPersistedTafseerMap(edition: edition);
+      current.addAll(entries);
+      final serialized = <String, String>{};
+      current.forEach((k, v) => serialized[k.toString()] = v);
+      await _prefs?.setString(
+        _tafseerStorageKey(edition),
+        jsonEncode(serialized),
+      );
+    });
   }
 
   // --- Khatmah Planner & Habit Streaks ---
@@ -385,8 +416,14 @@ class StorageService {
     final plan = getKhatmahPlan();
     if (plan == null || !plan.isActive) return;
     final clamped = pageNumber.clamp(1, KhatmahPlan.totalMushafPages);
+    final reachedEnd = clamped >= KhatmahPlan.totalMushafPages && !plan.isCompleted;
     if (clamped > plan.currentPage && clamped >= plan.startPage) {
-      await saveKhatmahPlan(plan.copyWith(currentPage: clamped));
+      await saveKhatmahPlan(plan.copyWith(
+        currentPage: clamped,
+        isCompleted: clamped >= KhatmahPlan.totalMushafPages,
+      ));
+    } else if (reachedEnd) {
+      await saveKhatmahPlan(plan.copyWith(isCompleted: true));
     }
   }
 
@@ -429,7 +466,7 @@ class StorageService {
   int getCurrentStreakDays({DateTime? now}) {
     final map = getHistoryMap();
     final ref = now ?? DateTime.now();
-    var cursor = DateTime(ref.year, ref.month, ref.day);
+    var cursor = DateTime.utc(ref.year, ref.month, ref.day);
     int streak = 0;
 
     // Allow streak to continue if user hasn't finished today yet but yesterday was active.
@@ -458,7 +495,7 @@ class StorageService {
         .where((e) => e.hasAnyActivity)
         .map((e) => DateTime.tryParse(e.dateKey))
         .whereType<DateTime>()
-        .map((d) => DateTime(d.year, d.month, d.day))
+        .map((d) => DateTime.utc(d.year, d.month, d.day))
         .toSet()
         .toList()
       ..sort();
@@ -500,6 +537,76 @@ class StorageService {
       _prefs?.getInt('prayer_method_override') ?? 0;
   Future<void> setPrayerCalculationMethodOverride(int methodId) async {
     await _prefs?.setInt('prayer_method_override', methodId);
+  }
+
+  bool get useHanafiAsr => _prefs?.getBool('use_hanafi_asr') ?? false;
+  Future<void> setUseHanafiAsr(bool value) async {
+    await _prefs?.setBool('use_hanafi_asr', value);
+  }
+
+  int get hijriOffsetDays =>
+      (_prefs?.getInt('hijri_offset_days') ?? 0).clamp(-2, 2);
+  Future<void> setHijriOffsetDays(int days) async {
+    await _prefs?.setInt('hijri_offset_days', days.clamp(-2, 2));
+  }
+
+  bool get qiyamReminderEnabled =>
+      _prefs?.getBool('qiyam_reminder_enabled') ?? false;
+  Future<void> setQiyamReminderEnabled(bool value) async {
+    await _prefs?.setBool('qiyam_reminder_enabled', value);
+  }
+
+  bool get fastingReminderEnabled =>
+      _prefs?.getBool('fasting_reminder_enabled') ?? false;
+  Future<void> setFastingReminderEnabled(bool value) async {
+    await _prefs?.setBool('fasting_reminder_enabled', value);
+  }
+
+  List<int> getScheduledAlarmIds() {
+    final raw = _prefs?.getStringList('scheduled_alarm_ids_v1');
+    if (raw == null) return const [];
+    return raw.map((s) => int.tryParse(s)).whereType<int>().toList();
+  }
+
+  Future<void> saveScheduledAlarmIds(List<int> ids) async {
+    await _prefs?.setStringList(
+      'scheduled_alarm_ids_v1',
+      ids.map((id) => id.toString()).toList(),
+    );
+  }
+
+  /// Removes expired per-day keys (prayer caches, notified flags, daily counters)
+  /// older than [keepDays] while preserving `history_days_v1`.
+  Future<void> pruneStaleDailyKeys({int keepDays = 14}) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final now = DateTime.now();
+    final cutoff = DateTime.utc(now.year, now.month, now.day)
+        .subtract(Duration(days: keepDays));
+    final dateTailRe = RegExp(r'(\d{4})-(\d{1,2})-(\d{1,2})$');
+
+    for (final key in prefs.getKeys().toList()) {
+      final isPrunable = key.startsWith('prayer_cache_') ||
+          key.startsWith('notified_prayers_') ||
+          key.startsWith('daily_tasbih_') ||
+          key.startsWith('masbaha_rounds_') ||
+          key.startsWith('wird_morning_') ||
+          key.startsWith('wird_evening_') ||
+          key.startsWith('wird_quran_') ||
+          key.startsWith('athkar_progress_');
+      if (!isPrunable) continue;
+
+      final match = dateTailRe.firstMatch(key);
+      if (match == null) continue;
+      final y = int.tryParse(match.group(1)!);
+      final m = int.tryParse(match.group(2)!);
+      final d = int.tryParse(match.group(3)!);
+      if (y == null || m == null || d == null) continue;
+      final keyDate = DateTime.utc(y, m, d);
+      if (keyDate.isBefore(cutoff)) {
+        await prefs.remove(key);
+      }
+    }
   }
 
   LocationModel? getCustomLocation() {
@@ -550,9 +657,10 @@ class StorageService {
 
   // --- Full JSON Backup & Restore ---
   String exportBackupJson() {
+    final customLoc = getCustomLocation();
     final payload = {
       'app': 'sakeenah',
-      'backupVersion': 1,
+      'backupVersion': 2,
       'exportedAt': DateTime.now().toIso8601String(),
       'bookmark': {
         'surah': bookmarkSurah,
@@ -564,6 +672,21 @@ class StorageService {
       'khatmahPlan': getKhatmahPlan()?.toJson(),
       'history': getHistoryMap().map((k, v) => MapEntry(k, v.toJson())),
       'totalTasbihCount': totalTasbihCount,
+      'customLocation': customLoc == null
+          ? null
+          : {
+              'country': customLoc.country,
+              'city': customLoc.city,
+              'governorate': customLoc.governorate,
+              'latitude': customLoc.latitude,
+              'longitude': customLoc.longitude,
+              'utcOffset': customLoc.utcOffset,
+              'methodName': customLoc.methodName,
+              'methodId': customLoc.methodId,
+              'fajrAngle': customLoc.fajrAngle,
+              'ishaAngle': customLoc.ishaAngle,
+              'ishaInterval90': customLoc.ishaInterval90,
+            },
       'settings': {
         'isDarkMode': isDarkMode,
         'selectedReciter': selectedReciter,
@@ -578,6 +701,10 @@ class StorageService {
         'hifzFirstWordHint': hifzFirstWordHint,
         'syncMushafPageWithSurahAudio': syncMushafPageWithSurahAudio,
         'prayerCalculationMethodOverride': prayerCalculationMethodOverride,
+        'useHanafiAsr': useHanafiAsr,
+        'hijriOffsetDays': hijriOffsetDays,
+        'qiyamReminderEnabled': qiyamReminderEnabled,
+        'fastingReminderEnabled': fastingReminderEnabled,
         'selectedCountry': selectedCountry,
         'selectedCity': selectedCity,
         'selectedGovernorate': selectedGovernorate,
@@ -594,9 +721,9 @@ class StorageService {
       final bm = decoded['bookmark'] as Map<String, dynamic>?;
       if (bm != null) {
         await saveBookmark(
-          surah: (bm['surah'] as num?)?.toInt() ?? 1,
-          ayah: (bm['ayah'] as num?)?.toInt() ?? 1,
-          page: (bm['page'] as num?)?.toInt() ?? 1,
+          surah: ((bm['surah'] as num?)?.toInt() ?? 1).clamp(1, 114),
+          ayah: ((bm['ayah'] as num?)?.toInt() ?? 1).clamp(1, 286),
+          page: ((bm['page'] as num?)?.toInt() ?? 1).clamp(1, 604),
         );
       }
 
@@ -621,9 +748,13 @@ class StorageService {
         await _prefs?.setString('ayah_notes_v1', jsonEncode(serialized));
       }
 
-      final plan = decoded['khatmahPlan'] as Map<String, dynamic>?;
-      if (plan != null) {
-        await saveKhatmahPlan(KhatmahPlan.fromJson(plan));
+      if (decoded.containsKey('khatmahPlan')) {
+        final plan = decoded['khatmahPlan'] as Map<String, dynamic>?;
+        if (plan != null) {
+          await saveKhatmahPlan(KhatmahPlan.fromJson(plan));
+        } else {
+          await clearKhatmahPlan();
+        }
       }
 
       final history = decoded['history'] as Map<String, dynamic>?;
@@ -635,11 +766,55 @@ class StorageService {
           }
         });
         await saveHistoryMap(parsed);
+        final todayEntry = parsed[_isoTodayKey()];
+        if (todayEntry != null) {
+          await _prefs?.setInt(
+            'daily_tasbih_${_todayKey()}',
+            todayEntry.tasbihCount.clamp(0, 1000000),
+          );
+          await _prefs?.setBool(
+            'wird_morning_${_todayKey()}',
+            todayEntry.morningDone,
+          );
+          await _prefs?.setBool(
+            'wird_evening_${_todayKey()}',
+            todayEntry.eveningDone,
+          );
+          await _prefs?.setInt(
+            'wird_quran_${_todayKey()}',
+            todayEntry.quranPages.clamp(0, 604),
+          );
+          await _prefs?.remove('wird_quran_pages_${_todayKey()}');
+        }
       }
 
       final totalTasbih = (decoded['totalTasbihCount'] as num?)?.toInt();
       if (totalTasbih != null && totalTasbih >= 0) {
         await _prefs?.setInt('total_tasbih_count', totalTasbih);
+      }
+
+      if (decoded.containsKey('customLocation')) {
+        final cl = decoded['customLocation'] as Map<String, dynamic>?;
+        if (cl != null &&
+            cl['latitude'] is num &&
+            cl['longitude'] is num &&
+            cl['utcOffset'] is num) {
+          await saveCustomLocation(LocationModel(
+            country: cl['country'] as String? ?? 'مخصص',
+            city: cl['city'] as String? ?? 'موقعك الحالي',
+            governorate: cl['governorate'] as String?,
+            latitude: (cl['latitude'] as num).toDouble(),
+            longitude: (cl['longitude'] as num).toDouble(),
+            utcOffset: (cl['utcOffset'] as num).toDouble(),
+            methodName: cl['methodName'] as String? ?? 'الحساب الفلكي المخصص',
+            methodId: (cl['methodId'] as num?)?.toInt() ?? 5,
+            fajrAngle: (cl['fajrAngle'] as num?)?.toDouble() ?? 18.0,
+            ishaAngle: (cl['ishaAngle'] as num?)?.toDouble() ?? 17.5,
+            ishaInterval90: cl['ishaInterval90'] as bool? ?? false,
+          ));
+        } else {
+          await saveCustomLocation(null);
+        }
       }
 
       final settings = decoded['settings'] as Map<String, dynamic>?;
@@ -648,7 +823,12 @@ class StorageService {
           await setDarkMode(settings['isDarkMode'] as bool);
         }
         if (settings['selectedReciter'] is String) {
-          await setSelectedReciter(settings['selectedReciter'] as String);
+          final rawReciter = settings['selectedReciter'] as String;
+          final validReciter =
+              QuranAudioService.availableReciters.containsKey(rawReciter)
+                  ? rawReciter
+                  : QuranAudioService.defaultReciterId;
+          await QuranAudioService().setReciter(validReciter);
         }
         if (settings['floatingAthkarEnabled'] is bool) {
           await setFloatingAthkarEnabled(
@@ -657,7 +837,7 @@ class StorageService {
         }
         if (settings['floatingIntervalMinutes'] is num) {
           await setFloatingInterval(
-            (settings['floatingIntervalMinutes'] as num).toInt(),
+            (settings['floatingIntervalMinutes'] as num).toInt().clamp(5, 60),
           );
         }
         if (settings['systemNotificationsEnabled'] is bool) {
@@ -701,6 +881,24 @@ class StorageService {
         if (settings['prayerCalculationMethodOverride'] is num) {
           await setPrayerCalculationMethodOverride(
             (settings['prayerCalculationMethodOverride'] as num).toInt(),
+          );
+        }
+        if (settings['useHanafiAsr'] is bool) {
+          await setUseHanafiAsr(settings['useHanafiAsr'] as bool);
+        }
+        if (settings['hijriOffsetDays'] is num) {
+          await setHijriOffsetDays(
+            (settings['hijriOffsetDays'] as num).toInt(),
+          );
+        }
+        if (settings['qiyamReminderEnabled'] is bool) {
+          await setQiyamReminderEnabled(
+            settings['qiyamReminderEnabled'] as bool,
+          );
+        }
+        if (settings['fastingReminderEnabled'] is bool) {
+          await setFastingReminderEnabled(
+            settings['fastingReminderEnabled'] as bool,
           );
         }
         final country = settings['selectedCountry'] as String?;

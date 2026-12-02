@@ -38,7 +38,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: Sakeenah App Team <support@sakeenah.app>
-Depends: libgtk-3-0, libglib2.0-0, libstdc++6, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0
+Depends: libgtk-3-0, libglib2.0-0, libstdc++6, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-good, gstreamer1.0-libav | gstreamer1.0-plugins-ugly, libnotify-bin
 Description: Sakeenah - Islamic Quran, Athkar, and Prayer Times App
  تطبيق سَكينة للقرآن الكريم مع تصفح صفحات المصحف النبوي،
  وأذكار الصباح والمساء كاملة مع التكرارات، ومواقيت الصلاة الدقيقة لكافة المحافظات،

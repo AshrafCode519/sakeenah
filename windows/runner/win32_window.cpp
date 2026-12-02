@@ -65,10 +65,16 @@ LRESULT CALLBACK ChildHitTestSubclassProc(HWND child_hwnd,
         HMONITOR monitor =
             ::MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST);
         UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+        const double scale = dpi / 96.0;
         const int border = (std::max)(4, Scale(4, dpi / 96.0));
+        const int top_border = (std::max)(2, Scale(2, scale));
+        const int caption_guard = Scale(140, scale);
         const LONG x = GET_X_LPARAM(lparam);
         const LONG y = GET_Y_LPARAM(lparam);
-        if ((y >= win_rect.top && y < win_rect.top + border) ||
+        const bool over_caption_buttons =
+            (x >= win_rect.right - caption_guard) &&
+            (y < win_rect.top + Scale(40, scale));
+        if ((!over_caption_buttons && y >= win_rect.top && y < win_rect.top + top_border) ||
             (x >= win_rect.left && x < win_rect.left + border) ||
             (x >= win_rect.right - border && x < win_rect.right) ||
             (y >= win_rect.bottom - border && y < win_rect.bottom)) {
@@ -311,8 +317,9 @@ Win32Window::MessageHandler(HWND hwnd,
               ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
           UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
           const double scale = dpi / 96.0;
-          const int top_border = (std::max)(4, Scale(4, scale));
+          const int top_border = (std::max)(2, Scale(2, scale));
           const int corner = (std::max)(12, Scale(16, scale));
+          const int caption_guard = Scale(140, scale);
           const LONG x = GET_X_LPARAM(lparam);
           const LONG y = GET_Y_LPARAM(lparam);
           if (y >= win_rect.top && y < win_rect.top + top_border) {
@@ -322,7 +329,9 @@ Win32Window::MessageHandler(HWND hwnd,
             if (x >= win_rect.right - corner) {
               return HTTOPRIGHT;
             }
-            return HTTOP;
+            if (x < win_rect.right - caption_guard) {
+              return HTTOP;
+            }
           }
         }
       }
@@ -330,11 +339,11 @@ Win32Window::MessageHandler(HWND hwnd,
     }
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
-      UpdateTheme(hwnd);
+      SetImmersiveDarkMode(hwnd, true);
       return 0;
   }
 
-  return DefWindowProc(window_handle_, message, wparam, lparam);
+  return DefWindowProc(hwnd, message, wparam, lparam);
 }
 
 void Win32Window::Destroy() {

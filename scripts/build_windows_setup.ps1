@@ -6,7 +6,8 @@
 #>
 
 param(
-    [switch]$SkipFlutterBuild
+    [switch]$SkipFlutterBuild,
+    [switch]$RequireInstaller
 )
 
 $ErrorActionPreference = "Stop"
@@ -75,6 +76,9 @@ $IsccCandidates = @(
 $IsccPath = $IsccCandidates | Select-Object -First 1
 
 if (-not $IsccPath) {
+    if ($RequireInstaller) {
+        throw "Inno Setup 6 (ISCC.exe) was not found on PATH or standard install directories."
+    }
     Write-Warning "Inno Setup 6 (ISCC.exe) was not found."
     Write-Host "To build the Windows Setup .exe installer locally, install Inno Setup 6:" -ForegroundColor Yellow
     Write-Host "  winget install JRSoftware.InnoSetup" -ForegroundColor White

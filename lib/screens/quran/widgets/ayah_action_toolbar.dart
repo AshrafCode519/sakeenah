@@ -104,44 +104,55 @@ class AyahActionToolbar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 6, left: 6, right: 6),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildActionButton(
-                  icon: Icons.menu_book_rounded,
-                  label: 'التفسير',
-                  color: AppColors.goldLight,
-                  onTap: onTafseer,
+                Expanded(
+                  child: _buildActionButton(
+                    icon: Icons.menu_book_rounded,
+                    label: 'التفسير',
+                    color: AppColors.goldLight,
+                    onTap: onTafseer,
+                  ),
                 ),
-                _buildActionButton(
-                  icon: isPlaying ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                  label: isPlaying ? 'إيقاف' : 'تلاوة',
-                  color: isPlaying ? Colors.amber : Colors.white,
-                  onTap: onPlay,
+                Expanded(
+                  child: _buildActionButton(
+                    icon: isPlaying ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                    label: isPlaying ? 'إيقاف' : 'تلاوة',
+                    color: isPlaying ? Colors.amber : Colors.white,
+                    onTap: onPlay,
+                  ),
                 ),
-                _buildActionButton(
-                  icon: isBookmarked ? Icons.bookmark_added_rounded : Icons.bookmark_border_rounded,
-                  label: 'ختمة',
-                  color: isBookmarked ? Colors.redAccent : Colors.white,
-                  onTap: onBookmark,
+                Expanded(
+                  child: _buildActionButton(
+                    icon: isBookmarked ? Icons.bookmark_added_rounded : Icons.bookmark_border_rounded,
+                    label: 'ختمة',
+                    color: isBookmarked ? Colors.redAccent : Colors.white,
+                    onTap: onBookmark,
+                  ),
                 ),
                 if (onAddBookmarkTag != null)
-                  _buildActionButton(
-                    icon: Icons.bookmarks_outlined,
-                    label: 'وسم',
-                    color: Colors.white,
-                    onTap: onAddBookmarkTag!,
+                  Expanded(
+                    child: _buildActionButton(
+                      icon: Icons.bookmarks_outlined,
+                      label: 'وسم',
+                      color: Colors.white,
+                      onTap: onAddBookmarkTag!,
+                    ),
                   ),
-                _buildActionButton(
-                  icon: Icons.style_rounded,
-                  label: 'بطاقة',
-                  color: Colors.white,
-                  onTap: onShareCard,
+                Expanded(
+                  child: _buildActionButton(
+                    icon: Icons.style_rounded,
+                    label: 'بطاقة',
+                    color: Colors.white,
+                    onTap: onShareCard,
+                  ),
                 ),
-                _buildActionButton(
-                  icon: Icons.copy_rounded,
-                  label: 'نسخ',
-                  color: Colors.white,
-                  onTap: onCopy,
+                Expanded(
+                  child: _buildActionButton(
+                    icon: Icons.copy_rounded,
+                    label: 'نسخ',
+                    color: Colors.white,
+                    onTap: onCopy,
+                  ),
                 ),
               ],
             ),
@@ -161,18 +172,22 @@ class AyahActionToolbar extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: AppTypography.cairo(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: color,
+            Icon(icon, color: color, size: 21),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: AppTypography.cairo(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
               ),
             ),
           ],

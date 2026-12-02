@@ -44,7 +44,14 @@ class _UpdateDialogState extends State<UpdateDialog> {
   int _totalBytes = 0;
   String? _downloadedPath;
   String? _downloadedSha256;
+  bool? _sha256Verified;
   String? _downloadError;
+
+  @override
+  void dispose() {
+    _isCancelled = true;
+    super.dispose();
+  }
 
   UpdateAsset? get _bestAsset =>
       UpdateService.pickBestAssetForPlatform(widget.updateInfo);
@@ -59,6 +66,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         _totalBytes = asset.sizeBytes;
         _downloadedPath = null;
         _downloadedSha256 = null;
+        _sha256Verified = null;
         _downloadError = null;
       });
 
@@ -83,17 +91,28 @@ class _UpdateDialogState extends State<UpdateDialog> {
       }
 
       String? sha;
+      bool? shaOk;
       if (path != null) {
         sha = await UpdateService.computeDownloadedFileSha256(path);
+        final expected = asset.sha256Digest;
+        if (expected != null && expected.trim().isNotEmpty) {
+          shaOk = await UpdateService.verifyDownloadedFileSha256(path, expected);
+        }
       }
 
       if (!mounted) return;
+      final hashMismatch = shaOk == false;
       setState(() {
         _isDownloading = false;
-        _downloadedPath = path;
+        _downloadedPath = hashMismatch ? null : path;
         _downloadedSha256 = sha;
-        if (path == null) {
-          _downloadError = 'تعذّر تنزيل حزمة التحديث مباشرة. يمكنك فتح صفحة الإصدار على GitHub.';
+        _sha256Verified = shaOk;
+        if (hashMismatch) {
+          _downloadError =
+              'تحذير أمني: بصمة SHA-256 للملف المُنزّل لا تطابق الإصدار الرسمي. يرجى التحميل من GitHub.';
+        } else if (path == null) {
+          _downloadError =
+              'تعذّر تنزيل حزمة التحديث مباشرة. يمكنك فتح صفحة الإصدار على GitHub.';
         }
       });
       return;
@@ -147,14 +166,19 @@ class _UpdateDialogState extends State<UpdateDialog> {
         : null;
 
     return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        constraints: BoxConstraints(
+          maxWidth: 460,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // Islamic Header Banner
             Container(
               padding: const EdgeInsets.all(20),
@@ -360,11 +384,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           if (_downloadedSha256 != null) ...[
                             const SizedBox(height: 6),
                             Text(
-                              'SHA-256: ${_downloadedSha256!.substring(0, 16)}...${_downloadedSha256!.substring(_downloadedSha256!.length - 8)}',
+                              '${_sha256Verified == true ? 'تم التحقق ✓ ' : ''}SHA-256: ${_downloadedSha256!.substring(0, 16)}...${_downloadedSha256!.substring(_downloadedSha256!.length - 8)}',
                               style: AppTypography.cairo(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.primaryDark,
+                                color: isDark ? AppColors.goldLight : AppColors.primaryDark,
                               ),
                             ),
                           ],
@@ -468,8 +492,10 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           ),
                         ],
                         const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
                             TextButton(
                               onPressed: _isDownloading ? null : _skipThisVersion,
@@ -503,6 +529,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

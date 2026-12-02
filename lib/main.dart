@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -16,8 +17,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final storage = await StorageService.getInstance();
   final isDark = storage.isDarkMode;
+  unawaited(storage.pruneStaleDailyKeys());
   await QuranAudioService().init();
-  Quran15LinesService.instance.init();
+  await Quran15LinesService.instance.init();
   await DesktopWindowService.init();
   await DesktopWindowService.setDarkMode(isDark);
 
@@ -33,10 +35,38 @@ class SakeenahApp extends StatefulWidget {
   State<SakeenahApp> createState() => _SakeenahAppState();
 }
 
+class _ModalOverlayObserver extends NavigatorObserver {
+  int _popupDepth = 0;
+
+  bool get hasPopup => _popupDepth > 0;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) _popupDepth++;
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute && _popupDepth > 0) _popupDepth--;
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute && _popupDepth > 0) _popupDepth--;
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute is PopupRoute && _popupDepth > 0) _popupDepth--;
+    if (newRoute is PopupRoute) _popupDepth++;
+  }
+}
+
 class _SakeenahAppState extends State<SakeenahApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final _ModalOverlayObserver _modalObserver = _ModalOverlayObserver();
   late bool _isDark;
-  String? _activeDesktopRoute;
+  final Set<String> _openDesktopRoutes = {};
 
   @override
   void initState() {
@@ -61,14 +91,16 @@ class _SakeenahAppState extends State<SakeenahApp> {
 
   Future<void> _pushFromTitleBar(String routeId, WidgetBuilder builder) async {
     final nav = _navigatorKey.currentState;
-    if (nav == null || _activeDesktopRoute == routeId) return;
-    _activeDesktopRoute = routeId;
+    if (nav == null ||
+        _modalObserver.hasPopup ||
+        _openDesktopRoutes.contains(routeId)) {
+      return;
+    }
+    _openDesktopRoutes.add(routeId);
     try {
       await nav.push(MaterialPageRoute(builder: builder));
     } finally {
-      if (_activeDesktopRoute == routeId) {
-        _activeDesktopRoute = null;
-      }
+      _openDesktopRoutes.remove(routeId);
       DesktopWindowService.notifyNavigationReturn();
     }
   }
@@ -95,6 +127,7 @@ class _SakeenahAppState extends State<SakeenahApp> {
       value: overlayStyle,
       child: MaterialApp(
       navigatorKey: _navigatorKey,
+      navigatorObservers: [_modalObserver],
       title: 'سَكِينة - القرآن الكريم والأذكار',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,

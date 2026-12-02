@@ -66,21 +66,61 @@ class MushafLineData {
   });
 }
 
+class SajdahReference {
+  final int surahNumber;
+  final int ayahNumber;
+  final int pageNumber;
+
+  const SajdahReference({
+    required this.surahNumber,
+    required this.ayahNumber,
+    required this.pageNumber,
+  });
+
+  SurahModel get surah => QuranData.allSurahs[(surahNumber - 1).clamp(0, 113)];
+}
+
 class Quran15LinesService {
   static Quran15LinesService? _instance;
   static List<List<String>>? _cachedPages;
   static final Map<int, String> _fullAyahTexts = {};
   static final Map<int, String> _normalizedAyahTexts = {};
+  static final Map<int, String> _normalizedQuranTexts = {};
+  static final Map<int, List<String>> _searchWordsBase = {};
+  static final Map<int, List<String>> _searchWordsImlaei = {};
   static final Map<int, int> _ayahPageMap = {};
   static final Map<int, String> _tafseerCache = {};
   static List<String>? _bundledMuyassarTafseer;
   static final Map<String, String> _editionTafseerCache = {};
+  static Future<void>? _initFuture;
+  static bool _isInitialized = false;
+
+  static const List<SajdahReference> sajdahReferences = [
+    SajdahReference(surahNumber: 7, ayahNumber: 206, pageNumber: 176),
+    SajdahReference(surahNumber: 13, ayahNumber: 15, pageNumber: 251),
+    SajdahReference(surahNumber: 16, ayahNumber: 50, pageNumber: 272),
+    SajdahReference(surahNumber: 17, ayahNumber: 109, pageNumber: 293),
+    SajdahReference(surahNumber: 19, ayahNumber: 58, pageNumber: 309),
+    SajdahReference(surahNumber: 22, ayahNumber: 18, pageNumber: 334),
+    SajdahReference(surahNumber: 22, ayahNumber: 77, pageNumber: 341),
+    SajdahReference(surahNumber: 25, ayahNumber: 60, pageNumber: 365),
+    SajdahReference(surahNumber: 27, ayahNumber: 26, pageNumber: 379),
+    SajdahReference(surahNumber: 32, ayahNumber: 15, pageNumber: 416),
+    SajdahReference(surahNumber: 38, ayahNumber: 24, pageNumber: 454),
+    SajdahReference(surahNumber: 41, ayahNumber: 38, pageNumber: 480),
+    SajdahReference(surahNumber: 53, ayahNumber: 62, pageNumber: 528),
+    SajdahReference(surahNumber: 84, ayahNumber: 21, pageNumber: 589),
+    SajdahReference(surahNumber: 96, ayahNumber: 19, pageNumber: 597),
+  ];
 
   static const Map<String, String> availableTafseerEditions = {
     'ar.muyassar': 'التفسير الميسّر (بلا إنترنت)',
     'ar.jalalayn': 'تفسير الجلالين',
     'ar.baghawi': 'تفسير البغوي',
   };
+
+  bool get isReady =>
+      _isInitialized && _cachedPages != null && _cachedPages!.length == 604;
 
   bool get hasFullOfflineTafseer =>
       _bundledMuyassarTafseer != null && _bundledMuyassarTafseer!.length == 6236;
@@ -101,6 +141,16 @@ class Quran15LinesService {
     402, 422, 442, 462, 482, 502, 522, 542, 562, 582,
   ];
 
+  /// Exact Madani Mushaf start page for each of the 60 Hizbs.
+  static const List<int> hizbStartPages = [
+    1, 11, 22, 32, 42, 51, 62, 72, 82, 92,
+    102, 112, 121, 132, 142, 151, 162, 173, 182, 192,
+    201, 212, 222, 231, 242, 252, 262, 272, 282, 292,
+    302, 312, 322, 332, 342, 352, 362, 371, 382, 392,
+    402, 413, 422, 431, 442, 451, 462, 472, 482, 491,
+    502, 513, 522, 531, 542, 553, 562, 572, 582, 591,
+  ];
+
   static final List<int> _cumulativeAyahs = _buildCumulativeAyahs();
 
   static List<int> _buildCumulativeAyahs() {
@@ -115,7 +165,22 @@ class Quran15LinesService {
 
   static int getGlobalAyahNumber(int surahNumber, int ayahNumberInSurah) {
     if (surahNumber < 1 || surahNumber > 114) return ayahNumberInSurah;
-    return _cumulativeAyahs[surahNumber - 1] + ayahNumberInSurah;
+    final maxAyah = QuranData.allSurahs[surahNumber - 1].numberOfAyahs;
+    final clampedAyah = ayahNumberInSurah.clamp(1, maxAyah);
+    return _cumulativeAyahs[surahNumber - 1] + clampedAyah;
+  }
+
+  static bool isSajdahAyah(int surahNumber, int ayahNumberInSurah) {
+    for (final s in sajdahReferences) {
+      if (s.surahNumber == surahNumber && s.ayahNumber == ayahNumberInSurah) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static List<SajdahReference> getSajdahsOnPage(int page) {
+    return sajdahReferences.where((s) => s.pageNumber == page).toList();
   }
 
   static int getJuzForPage(int page) {
@@ -128,20 +193,15 @@ class Quran15LinesService {
 
   static int getHizbForPage(int page) {
     final p = page.clamp(1, 604);
-    final juz = getJuzForPage(p);
-    final start = juzStartPages[juz - 1];
-    final nextStart = juz < 30 ? juzStartPages[juz] : 605;
-    final mid = (start + nextStart) ~/ 2;
-    return p < mid ? (juz * 2 - 1) : (juz * 2);
+    for (int i = hizbStartPages.length - 1; i >= 0; i--) {
+      if (p >= hizbStartPages[i]) return i + 1;
+    }
+    return 1;
   }
 
   static int getHizbStartPage(int hizb) {
     final h = hizb.clamp(1, 60);
-    final juz = ((h - 1) ~/ 2) + 1;
-    final start = juzStartPages[juz - 1];
-    if (h.isOdd) return start;
-    final nextStart = juz < 30 ? juzStartPages[juz] : 605;
-    return (start + nextStart) ~/ 2;
+    return hizbStartPages[h - 1];
   }
 
   /// Resolves a global ayah number (1..6236) back to its (surah, ayahInSurah).
@@ -162,19 +222,30 @@ class Quran15LinesService {
     return (surahNumber: 1, ayahNumberInSurah: 1);
   }
 
-  Future<void> init() async {
-    if (_cachedPages == null || _cachedPages!.length != 604 || _fullAyahTexts.isEmpty) {
-      try {
-        final jsonStr = await rootBundle.loadString('assets/data/quran_15_lines.json');
+  Future<void> init() {
+    if (isReady) return Future<void>.value();
+    _initFuture ??= _performInit();
+    return _initFuture!;
+  }
+
+  Future<void> _performInit() async {
+    try {
+      if (_cachedPages == null ||
+          _cachedPages!.length != 604 ||
+          _fullAyahTexts.isEmpty) {
+        final jsonStr =
+            await rootBundle.loadString('assets/data/quran_15_lines.json');
         final dynamicList = jsonDecode(jsonStr) as List<dynamic>;
-        _cachedPages = dynamicList.map((p) => (p as List<dynamic>).cast<String>()).toList();
+        _cachedPages =
+            dynamicList.map((p) => (p as List<dynamic>).cast<String>()).toList();
         _indexAllAyahs();
-      } catch (_) {
-        // Handled gracefully by callers checking empty lines
       }
+      await _preloadBundledMuyassarTafseer();
+      await _preloadPersistedTafseer();
+      _isInitialized = _cachedPages != null && _cachedPages!.length == 604;
+    } catch (_) {
+      _initFuture = null;
     }
-    await _preloadBundledMuyassarTafseer();
-    await _preloadPersistedTafseer();
   }
 
   Future<void> _preloadBundledMuyassarTafseer() async {
@@ -200,6 +271,13 @@ class Quran15LinesService {
       final storage = await StorageService.getInstance();
       final persisted = storage.loadPersistedTafseerMap();
       _tafseerCache.addAll(persisted);
+      for (final edition in availableTafseerEditions.keys) {
+        if (edition == 'ar.muyassar') continue;
+        final edMap = storage.loadPersistedTafseerMap(edition: edition);
+        edMap.forEach((globalNum, text) {
+          _editionTafseerCache['${edition}_$globalNum'] = text;
+        });
+      }
     } catch (_) {}
   }
 
@@ -223,9 +301,22 @@ class Quran15LinesService {
           if (numRegex.hasMatch(token)) {
             final verseNum = ArabicUtils.fromArabicDigits(token);
             final globalNum = getGlobalAyahNumber(curSurahNum, verseNum);
-            final ayahText = currentWords.join(' ');
+            final cleanedWords = currentWords
+                .where((w) => w != '۞' && w != '۩')
+                .toList();
+            final ayahText = cleanedWords.join(' ');
             _fullAyahTexts[globalNum] = ayahText;
             _normalizedAyahTexts[globalNum] = ArabicUtils.normalizeArabic(ayahText);
+            _normalizedQuranTexts[globalNum] =
+                ArabicUtils.normalizeForQuranSearch(ayahText);
+            _searchWordsBase[globalNum] = cleanedWords
+                .map(ArabicUtils.normalizeArabic)
+                .where((w) => w.isNotEmpty)
+                .toList();
+            _searchWordsImlaei[globalNum] = cleanedWords
+                .map(ArabicUtils.normalizeForQuranSearch)
+                .where((w) => w.isNotEmpty)
+                .toList();
             _ayahPageMap[globalNum] = pageNum;
             currentWords.clear();
 
@@ -294,34 +385,97 @@ class Quran15LinesService {
     return bestPage;
   }
 
-  /// Searches across all 6,236 ayahs offline without diacritics sensitivity.
+  /// Searches across all 6,236 ayahs offline matching both stripped Uthmani and Imlaei spellings.
   List<QuranSearchResult> searchAyahs(String query, {int limit = 80}) {
-    final normalizedQuery = ArabicUtils.normalizeArabic(query);
-    if (normalizedQuery.length < 2) return const [];
+    final normalizedBase = ArabicUtils.normalizeArabic(query);
+    final normalizedQuran = ArabicUtils.normalizeForQuranSearch(query);
+    final effectiveLen = normalizedBase.length >= normalizedQuran.length
+        ? normalizedBase.length
+        : normalizedQuran.length;
+    if (effectiveLen < 2) return const [];
 
-    final tokens = normalizedQuery
+    final baseTokens = normalizedBase
         .split(RegExp(r'\s+'))
         .where((t) => t.isNotEmpty)
         .toList();
-    if (tokens.isEmpty) return const [];
+    final imlaeiTokens = normalizedQuran
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (baseTokens.isEmpty && imlaeiTokens.isEmpty) return const [];
+    final qPairs = <({String b, String i})>[];
+    final maxCount =
+        baseTokens.length > imlaeiTokens.length ? baseTokens.length : imlaeiTokens.length;
+    for (int i = 0; i < maxCount; i++) {
+      final b = i < baseTokens.length ? baseTokens[i] : '';
+      final im = i < imlaeiTokens.length ? imlaeiTokens[i] : b;
+      qPairs.add((b: b, i: im.isNotEmpty ? im : b));
+    }
 
-    final results = <QuranSearchResult>[];
+    final ranked = <({int rank, int globalNum})>[];
     for (int globalNum = 1; globalNum <= 6236; globalNum++) {
-      final normalizedText = _normalizedAyahTexts[globalNum];
-      if (normalizedText == null || normalizedText.isEmpty) continue;
+      final baseWords = _searchWordsBase[globalNum];
+      final imlaeiWords = _searchWordsImlaei[globalNum];
+      if (baseWords == null || imlaeiWords == null || baseWords.isEmpty) {
+        continue;
+      }
 
-      bool allMatch = true;
-      for (final token in tokens) {
-        if (!normalizedText.contains(token)) {
-          allMatch = false;
+      bool allTokensMatch = true;
+      bool allExactWords = true;
+      for (final qp in qPairs) {
+        bool foundPartial = false;
+        bool foundExact = false;
+        for (int wi = 0; wi < baseWords.length; wi++) {
+          final wb = baseWords[wi];
+          final wim = wi < imlaeiWords.length ? imlaeiWords[wi] : wb;
+          if ((qp.b.isNotEmpty && (wb == qp.b || wim == qp.b)) ||
+              (qp.i.isNotEmpty && (wb == qp.i || wim == qp.i))) {
+            foundExact = true;
+            foundPartial = true;
+            break;
+          }
+          if ((qp.b.isNotEmpty && (wb.contains(qp.b) || wim.contains(qp.b))) ||
+              (qp.i.isNotEmpty && (wb.contains(qp.i) || wim.contains(qp.i)))) {
+            foundPartial = true;
+          }
+        }
+        if (!foundPartial) {
+          allTokensMatch = false;
           break;
         }
+        if (!foundExact) allExactWords = false;
       }
-      if (!allMatch) continue;
+      if (!allTokensMatch) continue;
 
+      final fullBase = _normalizedAyahTexts[globalNum] ?? '';
+      final fullQuran = _normalizedQuranTexts[globalNum] ?? '';
+      int rank = 3;
+      if (allExactWords) {
+        final exactPhrase =
+            (normalizedBase.isNotEmpty && fullBase.contains(normalizedBase)) ||
+                (normalizedQuran.isNotEmpty &&
+                    fullQuran.contains(normalizedQuran));
+        rank = exactPhrase ? 0 : 1;
+      } else if ((normalizedBase.isNotEmpty &&
+              fullBase.contains(normalizedBase)) ||
+          (normalizedQuran.isNotEmpty && fullQuran.contains(normalizedQuran))) {
+        rank = 2;
+      }
+      ranked.add((rank: rank, globalNum: globalNum));
+    }
+
+    ranked.sort((a, b) {
+      final cmp = a.rank.compareTo(b.rank);
+      return cmp != 0 ? cmp : a.globalNum.compareTo(b.globalNum);
+    });
+
+    final results = <QuranSearchResult>[];
+    for (final entry in ranked.take(limit)) {
+      final globalNum = entry.globalNum;
       final ref = getSurahAndAyahFromGlobal(globalNum);
       final surah = QuranData.allSurahs[(ref.surahNumber - 1).clamp(0, 113)];
-      final page = _ayahPageMap[globalNum] ?? getPageForAyah(ref.surahNumber, ref.ayahNumberInSurah);
+      final page = _ayahPageMap[globalNum] ??
+          getPageForAyah(ref.surahNumber, ref.ayahNumberInSurah);
       results.add(QuranSearchResult(
         surah: surah,
         ayahNumberInSurah: ref.ayahNumberInSurah,
@@ -330,8 +484,6 @@ class Quran15LinesService {
         juz: getJuzForPage(page),
         text: _fullAyahTexts[globalNum] ?? '',
       ));
-
-      if (results.length >= limit) break;
     }
     return results;
   }
@@ -423,6 +575,14 @@ class Quran15LinesService {
       return;
     }
     _editionTafseerCache['${edition}_$globalAyahNumber'] = cleaned;
+    StorageService.getInstance()
+        .then(
+          (s) => s.savePersistedTafseerBatch(
+            {globalAyahNumber: cleaned},
+            edition: edition,
+          ),
+        )
+        .catchError((_) {});
   }
 
   /// Builds a complete AyahModel for any ayah tapped in the Mushaf.
@@ -499,6 +659,7 @@ class Quran15LinesService {
   }
 
   List<MushafLineData> parsePage(int pageNumber) {
+    if (!isReady) return [];
     final rawLines = getPageRawLines(pageNumber);
     if (rawLines.length != 15) return [];
 
@@ -527,12 +688,21 @@ class Quran15LinesService {
           continue;
         }
         if (pageNumber == 2 && lIdx < 9) {
-          result.add(MushafLineData(
-            lineIndex: lIdx,
-            type: lIdx == 8 ? MushafLineType.surahHeader : MushafLineType.ornamentHeader,
-            surah: QuranData.allSurahs[1],
-            rawText: '',
-          ));
+          if (lIdx == 8) {
+            result.add(MushafLineData(
+              lineIndex: lIdx,
+              type: MushafLineType.basmalah,
+              surah: QuranData.allSurahs[1],
+              rawText: '',
+            ));
+          } else {
+            result.add(MushafLineData(
+              lineIndex: lIdx,
+              type: lIdx == 7 ? MushafLineType.surahHeader : MushafLineType.ornamentHeader,
+              surah: QuranData.allSurahs[1],
+              rawText: '',
+            ));
+          }
           continue;
         }
         if (pageNumber == 187 && lIdx == 0) {

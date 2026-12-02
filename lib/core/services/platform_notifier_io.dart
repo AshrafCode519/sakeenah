@@ -120,6 +120,19 @@ class PlatformNotifier {
     }
   }
 
+  static Future<bool> cancelScheduledNotification(int id) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'cancelScheduledNotification',
+        {'id': id},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> exitApp() async {
     if (!Platform.isWindows) return false;
     try {
@@ -163,6 +176,7 @@ class PlatformNotifier {
       final res = await Process.run('notify-send', [
         '--app-name=سَكِينة',
         '--icon=sakeenah',
+        '--',
         title,
         body,
       ]).timeout(const Duration(seconds: 4));
@@ -170,6 +184,15 @@ class PlatformNotifier {
     } catch (_) {}
 
     try {
+      String gVariantEscape(String s) {
+        final escaped = s
+            .replaceAll('\\', '\\\\')
+            .replaceAll("'", "\\'")
+            .replaceAll('\r', ' ')
+            .replaceAll('\n', ' ');
+        return "'$escaped'";
+      }
+
       final res = await Process.run('gdbus', [
         'call',
         '--session',
@@ -179,11 +202,11 @@ class PlatformNotifier {
         '/org/freedesktop/Notifications',
         '--method',
         'org.freedesktop.Notifications.Notify',
-        'سَكِينة',
+        gVariantEscape('سَكِينة'),
         '0',
-        'sakeenah',
-        title,
-        body,
+        gVariantEscape('sakeenah'),
+        gVariantEscape(title),
+        gVariantEscape(body),
         '[]',
         '{}',
         '6000',

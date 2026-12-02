@@ -89,6 +89,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
     final primarySurah = service.getSurahForPage(widget.pageNumber);
     final juzNumber = Quran15LinesService.getJuzForPage(widget.pageNumber);
     final hizbNumber = Quran15LinesService.getHizbForPage(widget.pageNumber);
+    final pageSajdahs = Quran15LinesService.getSajdahsOnPage(widget.pageNumber);
 
     return Center(
       child: ConstrainedBox(
@@ -133,12 +134,16 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'الحِزْبُ ${ArabicUtils.toArabicDigits(hizbNumber)}',
+                            pageSajdahs.isNotEmpty
+                                ? 'الحِزْبُ ${ArabicUtils.toArabicDigits(hizbNumber)} • ۩ سَجْدَة'
+                                : 'الحِزْبُ ${ArabicUtils.toArabicDigits(hizbNumber)}',
                             maxLines: 1,
                             style: AppTypography.cairo(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? Colors.white60 : AppColors.goldDark,
+                              color: pageSajdahs.isNotEmpty
+                                  ? AppColors.primaryAccent
+                                  : (isDark ? Colors.white60 : AppColors.goldDark),
                             ),
                           ),
                         ],
@@ -321,6 +326,32 @@ class _AyahMushafViewState extends State<AyahMushafView> {
     int pageNumber,
     bool isDark,
   ) {
+    if (lines.isEmpty) {
+      return const [
+        Expanded(
+          child: Center(
+            child: CircularProgressIndicator(color: AppColors.gold),
+          ),
+        ),
+      ];
+    }
+
+    String? firstWordAfterLine(int startIdx) {
+      for (int j = startIdx + 1; j < lines.length; j++) {
+        final nextLine = lines[j];
+        if (nextLine.type != MushafLineType.text) return null;
+        for (final seg in nextLine.segments) {
+          if (seg.isVerseMarker) return null;
+          for (final w in seg.text.trim().split(RegExp(r'\s+'))) {
+            if (w.isNotEmpty && !TajweedParser.isWaqfSymbol(w)) {
+              return w;
+            }
+          }
+        }
+      }
+      return null;
+    }
+
     if (pageNumber == 1 || pageNumber == 2) {
       final ornamentCount = lines.where((l) => l.type == MushafLineType.ornamentHeader).length;
       final remainingLines = lines.skip(ornamentCount).toList();
@@ -339,10 +370,23 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                 child: _buildSurahBanner(lineData.surah, isDark),
               );
             }
+            if (lineData.type == MushafLineType.basmalah) {
+              return Expanded(
+                flex: 1,
+                child: _buildBasmalah(isDark),
+              );
+            }
+            final idx = lines.indexOf(lineData);
             // الآيات في الصفحتين 1 و 2 تأخذ flex: 2 لتكون كبيرة ومريحة وواضحة جداً
             return Expanded(
               flex: 2,
-              child: _buildMushafLine(context, lineData, isDark, isFrontispiecePage: true),
+              child: _buildMushafLine(
+                context,
+                lineData,
+                isDark,
+                isFrontispiecePage: true,
+                nextLineFirstWord: firstWordAfterLine(idx),
+              ),
             );
           },
         ),
@@ -354,7 +398,12 @@ class _AyahMushafViewState extends State<AyahMushafView> {
       final lineData = lines[index];
       return Expanded(
         flex: 1,
-        child: _buildMushafLine(context, lineData, isDark),
+        child: _buildMushafLine(
+          context,
+          lineData,
+          isDark,
+          nextLineFirstWord: firstWordAfterLine(index),
+        ),
       );
     });
   }
@@ -365,6 +414,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
     MushafLineData lineData,
     bool isDark, {
     bool isFrontispiecePage = false,
+    String? nextLineFirstWord,
   }) {
     switch (lineData.type) {
       case MushafLineType.ornamentHeader:
@@ -377,7 +427,13 @@ class _AyahMushafViewState extends State<AyahMushafView> {
         return _buildBasmalah(isDark);
 
       case MushafLineType.text:
-        return _buildTextLine(context, lineData, isDark, isFrontispiecePage: isFrontispiecePage);
+        return _buildTextLine(
+          context,
+          lineData,
+          isDark,
+          isFrontispiecePage: isFrontispiecePage,
+          nextLineFirstWord: nextLineFirstWord,
+        );
     }
   }
 
@@ -643,12 +699,19 @@ class _AyahMushafViewState extends State<AyahMushafView> {
     MushafLineData lineData,
     bool isDark, {
     bool isFrontispiecePage = false,
+    String? nextLineFirstWord,
   }) {
     final spans = <InlineSpan>[];
     final verseFontSize = isFrontispiecePage ? 22.0 : 19.5;
     final markerFontSize = isFrontispiecePage ? 18.0 : 16.5;
 
-    for (final seg in lineData.segments) {
+    for (int segIdx = 0; segIdx < lineData.segments.length; segIdx++) {
+      final seg = lineData.segments[segIdx];
+      final nextSeg =
+          segIdx + 1 < lineData.segments.length ? lineData.segments[segIdx + 1] : null;
+      final endsAtAyahEnd = nextSeg != null && nextSeg.isVerseMarker;
+      final String? nextWordForSeg =
+          endsAtAyahEnd ? null : (nextSeg == null ? nextLineFirstWord : null);
       final isSelected = (widget.selectedSurahNumber == null || widget.selectedSurahNumber == seg.surahNumber) &&
           widget.selectedAyahNumberInSurah == seg.ayahNumberInSurah;
       final isPlaying = widget.playingAyahGlobalNumber == seg.globalAyahNumber;
@@ -672,18 +735,23 @@ class _AyahMushafViewState extends State<AyahMushafView> {
       }
 
       if (seg.isVerseMarker) {
-        final markerText = ' ﴿${ArabicUtils.toArabicDigits(seg.verseNumber ?? seg.ayahNumberInSurah)}﴾ ';
+        final vNum = seg.verseNumber ?? seg.ayahNumberInSurah;
+        final isSajdah = Quran15LinesService.isSajdahAyah(seg.surahNumber, vNum);
+        final sajdahBadge = isSajdah ? '۩ ' : '';
+        final markerText = ' $sajdahBadge﴿${ArabicUtils.toArabicDigits(vNum)}﴾ ';
         spans.add(
           TextSpan(
             text: markerText,
             style: AppTypography.quran(
               fontSize: markerFontSize,
               fontWeight: FontWeight.bold,
-              color: (isPrimaryBookmark || isMultiBookmarked)
-                  ? Colors.redAccent
-                  : isSelected
-                      ? (isDark ? AppColors.goldLight : AppColors.primary)
-                      : (isDark ? AppColors.goldLight : AppColors.goldDark),
+              color: isSajdah
+                  ? AppColors.primaryAccent
+                  : (isPrimaryBookmark || isMultiBookmarked)
+                      ? Colors.redAccent
+                      : isSelected
+                          ? (isDark ? AppColors.goldLight : AppColors.primary)
+                          : (isDark ? AppColors.goldLight : AppColors.goldDark),
               backgroundColor: bgColor,
             ),
             recognizer: _createRecognizer(() => _triggerAyahSelect(seg)),
@@ -747,7 +815,11 @@ class _AyahMushafViewState extends State<AyahMushafView> {
           );
         }
       } else if (widget.tajweedEnabled) {
-        final tokens = TajweedParser.tokenizeSegment(seg.text);
+        final tokens = TajweedParser.tokenizeSegment(
+          seg.text,
+          nextSegmentFirstWord: nextWordForSeg,
+          endsAtAyahEnd: endsAtAyahEnd,
+        );
         final defaultColor =
             isDark ? const Color(0xFFF2F4F3) : const Color(0xFF141F1A);
         final recognizer = _createRecognizer(() => _triggerAyahSelect(seg));

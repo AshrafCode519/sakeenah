@@ -51,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _bookmarkAyah = 1;
   bool _floatingAthkarEnabled = true;
   int _floatingIntervalMinutes = 15;
+  int _hijriOffsetDays = 0;
   LocationModel _currentLocation = LocationsData.allLocations.first;
   PrayerTimeItem? _nextPrayer;
   AppUpdateInfo? _availableUpdate;
@@ -144,6 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _bookmarkAyah = storage.bookmarkAyah;
       _floatingAthkarEnabled = storage.floatingAthkarEnabled;
       _floatingIntervalMinutes = storage.floatingIntervalMinutes;
+      _hijriOffsetDays = storage.hijriOffsetDays;
     });
 
     final prayers = await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
@@ -215,6 +217,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _selectTab(int idx) {
+    if (_currentNavIndex != idx) {
+      setState(() => _currentNavIndex = idx);
+    }
+    _loadState();
+  }
+
   void _openSettings() {
     Navigator.push(
       context,
@@ -245,15 +254,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
-            setState(() => _currentNavIndex = 0),
+            _selectTab(0),
         const SingleActivator(LogicalKeyboardKey.digit2, control: true): () =>
-            setState(() => _currentNavIndex = 1),
+            _selectTab(1),
         const SingleActivator(LogicalKeyboardKey.digit3, control: true): () =>
-            setState(() => _currentNavIndex = 2),
+            _selectTab(2),
         const SingleActivator(LogicalKeyboardKey.digit4, control: true): () =>
-            setState(() => _currentNavIndex = 3),
+            _selectTab(3),
         const SingleActivator(LogicalKeyboardKey.digit5, control: true): () =>
-            setState(() => _currentNavIndex = 4),
+            _selectTab(4),
         const SingleActivator(LogicalKeyboardKey.keyB, control: true):
             _openBookmarkReader,
         const SingleActivator(LogicalKeyboardKey.keyK, control: true):
@@ -487,6 +496,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 nextPrayerOverride: _nextPrayer,
                 bookmarkSurahNumber: _bookmarkSurah,
                 bookmarkAyahNumber: _bookmarkAyah,
+                hijriOffsetDays: _hijriOffsetDays,
                 onBookmarkResume: _openBookmarkReader,
                 onAyahTap: _openDailyAyahCard,
               ),
@@ -499,7 +509,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 tasbihCount: _tasbihCount,
                 streakDays: _streakDays,
                 khatmahPercent: _khatmahPercent,
-                onRefresh: _loadState,
                 onKhatmahTap: _openKhatmahPlanner,
                 onMorningTap: () {
                   Navigator.push(
@@ -525,8 +534,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ).then((_) => _loadState());
                 },
-                onQuranTap: () => setState(() => _currentNavIndex = 1),
-                onTasbihTap: () => setState(() => _currentNavIndex = 3),
+                onQuranTap: () => _selectTab(1),
+                onTasbihTap: () => _selectTab(3),
               ),
               const SizedBox(height: 12),
               Padding(
@@ -534,12 +543,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'المحاور والخدمات الرئيسية',
-                      style: AppTypography.cairo(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.goldLight : AppColors.primary,
+                    Expanded(
+                      child: Text(
+                        'المحاور والخدمات الرئيسية',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.cairo(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.primary,
+                        ),
                       ),
                     ),
                     TextButton.icon(
@@ -563,7 +576,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisCount: crossAxisCount,
                   crossAxisSpacing: 14,
                   mainAxisSpacing: 14,
-                  childAspectRatio: crossAxisCount == 4 ? 1.15 : 1.25,
+                  childAspectRatio: crossAxisCount == 4
+                      ? 1.15
+                      : (width < 420 ? 1.04 : 1.25),
                   children: [
                     _buildFeatureCard(
                       context,
@@ -573,7 +588,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       gradient: const LinearGradient(
                         colors: [Color(0xFF0F382C), Color(0xFF165342)],
                       ),
-                      onTap: () => setState(() => _currentNavIndex = 1),
+                      onTap: () => _selectTab(1),
                     ),
                     _buildFeatureCard(
                       context,
@@ -583,7 +598,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       gradient: const LinearGradient(
                         colors: [Color(0xFFD97706), Color(0xFFB45309)],
                       ),
-                      onTap: () => setState(() => _currentNavIndex = 2),
+                      onTap: () => _selectTab(2),
                     ),
                     _buildFeatureCard(
                       context,
@@ -593,7 +608,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       gradient: const LinearGradient(
                         colors: [Color(0xFF059669), Color(0xFF047857)],
                       ),
-                      onTap: () => setState(() => _currentNavIndex = 3),
+                      onTap: () => _selectTab(3),
                     ),
                     _buildFeatureCard(
                       context,
@@ -603,7 +618,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       gradient: const LinearGradient(
                         colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
                       ),
-                      onTap: () => setState(() => _currentNavIndex = 4),
+                      onTap: () => _selectTab(4),
                     ),
                   ],
                 ),
@@ -612,7 +627,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _buildEgyptianRadioCard(context, isDark),
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: isDark
@@ -630,46 +645,51 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.gold.withValues(alpha: 0.2),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.style_rounded,
-                          color: AppColors.goldDark, size: 28),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'صانع بطاقات الآيات والتدبر',
-                            style: AppTypography.cairo(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: isDark
-                                  ? AppColors.goldLight
-                                  : AppColors.primaryDark,
-                            ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isNarrow = constraints.maxWidth < 460;
+                    final infoRow = Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(11),
+                          decoration: BoxDecoration(
+                            color: AppColors.gold.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'حوّل الآيات إلى بطاقات PNG عالية الدقة للمشاركة',
-                            style: AppTypography.cairo(
-                              fontSize: 12,
-                              color: isDark
-                                  ? Colors.white70
-                                  : AppColors.textMuted,
-                            ),
+                          child: const Icon(Icons.style_rounded,
+                              color: AppColors.goldDark, size: 26),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'صانع بطاقات الآيات والتدبر',
+                                style: AppTypography.cairo(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark
+                                      ? AppColors.goldLight
+                                      : AppColors.primaryDark,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'حوّل الآيات إلى بطاقات PNG عالية الدقة للمشاركة',
+                                style: AppTypography.cairo(
+                                  fontSize: 11.5,
+                                  color: isDark
+                                      ? Colors.white70
+                                      : AppColors.textMuted,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                    ElevatedButton(
+                        ),
+                      ],
+                    );
+                    final actionBtn = ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: AppColors.goldLight,
@@ -682,8 +702,28 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: AppTypography.cairo(
                             fontSize: 12, fontWeight: FontWeight.bold),
                       ),
-                    ),
-                  ],
+                    );
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          infoRow,
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: actionBtn,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: infoRow),
+                        const SizedBox(width: 12),
+                        actionBtn,
+                      ],
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 30),
@@ -720,53 +760,59 @@ class _HomeScreenState extends State<HomeScreen> {
               color: AppColors.primary.withValues(alpha: 0.35),
             ),
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isLive ? Icons.podcasts_rounded : Icons.radio_rounded,
-                  color: isLive ? AppColors.success : AppColors.primary,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'الإذاعة المصرية • الشيخ محمود علي البنا',
-                      style: AppTypography.cairo(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.goldLight : AppColors.primaryDark,
-                      ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 520;
+              final headerRow = Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'تلاوات المصحف المجود الكاملة والبث المباشر من القاهرة',
-                      style: AppTypography.cairo(
-                        fontSize: 11.5,
-                        color: isDark ? Colors.white70 : AppColors.textMuted,
-                      ),
+                    child: Icon(
+                      isLive ? Icons.podcasts_rounded : Icons.radio_rounded,
+                      color: isLive ? AppColors.success : AppColors.primary,
+                      size: 26,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Wrap(
-                spacing: 6,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'الإذاعة المصرية • الشيخ محمود علي البنا',
+                          style: AppTypography.cairo(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.goldLight : AppColors.primaryDark,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'تلاوات المصحف المجود الكاملة والبث المباشر من القاهرة',
+                          style: AppTypography.cairo(
+                            fontSize: 11.5,
+                            color: isDark ? Colors.white70 : AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final actionsWrap = Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.end,
                 children: [
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
                       side: BorderSide(color: AppColors.gold.withValues(alpha: 0.45)),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -796,8 +842,28 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ],
-              ),
-            ],
+              );
+              if (isNarrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    headerRow,
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: actionsWrap,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: headerRow),
+                  const SizedBox(width: 10),
+                  actionsWrap,
+                ],
+              );
+            },
           ),
         );
       },
@@ -930,6 +996,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 context,
                 update,
                 onSkipped: () {
+                  DesktopWindowService.availableUpdate.value = null;
                   if (mounted) {
                     setState(() {
                       _availableUpdate = null;

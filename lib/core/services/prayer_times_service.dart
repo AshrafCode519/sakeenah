@@ -59,8 +59,24 @@ class NightThirdsInfo {
   });
 }
 
+class _CachedPrayerEntry {
+  final List<PrayerTimeItem> items;
+  final bool fromOfflineFallback;
+  final String? hijriDate;
+  final DateTime fetchedAt;
+
+  const _CachedPrayerEntry({
+    required this.items,
+    required this.fromOfflineFallback,
+    required this.fetchedAt,
+    this.hijriDate,
+  });
+}
+
 class PrayerTimesService {
-  static final Map<String, List<PrayerTimeItem>> _cache = {};
+  static final Map<String, _CachedPrayerEntry> _cache = {};
+  static final Map<String, Future<List<PrayerTimeItem>>> _inFlight = {};
+  static final Map<String, String> _apiHijriDates = {};
 
   static const List<CalculationMethodOption> availableCalculationMethods = [
     CalculationMethodOption(
@@ -116,6 +132,36 @@ class PrayerTimesService {
     CalculationMethodOption(
       methodId: 23,
       nameArabic: 'وزارة الأوقاف - الأردن',
+      fajrAngle: 18.0,
+      ishaAngle: 18.0,
+    ),
+    CalculationMethodOption(
+      methodId: 16,
+      nameArabic: 'دبي / الإمارات',
+      fajrAngle: 18.2,
+      ishaAngle: 18.2,
+    ),
+    CalculationMethodOption(
+      methodId: 13,
+      nameArabic: 'تركيا (رئاسة الشؤون الدينية)',
+      fajrAngle: 18.0,
+      ishaAngle: 17.0,
+    ),
+    CalculationMethodOption(
+      methodId: 21,
+      nameArabic: 'وزارة الأوقاف - المغرب',
+      fajrAngle: 19.0,
+      ishaAngle: 17.0,
+    ),
+    CalculationMethodOption(
+      methodId: 19,
+      nameArabic: 'الجزائر (الشؤون الدينية)',
+      fajrAngle: 18.0,
+      ishaAngle: 17.0,
+    ),
+    CalculationMethodOption(
+      methodId: 18,
+      nameArabic: 'تونس (الشؤون الدينية)',
       fajrAngle: 18.0,
       ishaAngle: 18.0,
     ),
@@ -205,6 +251,7 @@ class PrayerTimesService {
 
       final city = (data['city'] as String? ?? 'موقعي الحالي').trim();
       final country = (data['country_name'] as String? ?? 'تحديد تلقائي').trim();
+      final countryCode = (data['country_code'] as String? ?? '').trim().toUpperCase();
       final utcRaw = (data['utc_offset'] as String? ?? '').trim();
       double utcHours = DateTime.now().timeZoneOffset.inMinutes / 60.0;
       if (utcRaw.length >= 5 &&
@@ -217,16 +264,13 @@ class PrayerTimesService {
         }
       }
 
-      return LocationModel(
+      return _buildDetectedLocation(
         country: country,
-        city: city.isEmpty ? 'موقعي الحالي' : city,
+        city: city,
+        countryCode: countryCode,
         latitude: lat,
         longitude: lon,
         utcOffset: utcHours,
-        methodName: 'رابطة العالم الإسلامي (تحديد تلقائي)',
-        methodId: 3,
-        fajrAngle: 18.0,
-        ishaAngle: 17.0,
       );
     } catch (_) {
       return null;
@@ -253,44 +297,153 @@ class PrayerTimesService {
 
       final city = (data['city'] as String? ?? 'موقعي الحالي').trim();
       final country = (data['country'] as String? ?? 'تحديد تلقائي').trim();
+      final countryCode = (data['country_code'] as String? ?? '').trim().toUpperCase();
       final tz = data['timezone'] as Map<String, dynamic>?;
       final offsetSec = (tz?['offset'] as num?)?.toDouble();
       final utcHours = offsetSec != null
           ? offsetSec / 3600.0
           : DateTime.now().timeZoneOffset.inMinutes / 60.0;
 
-      return LocationModel(
+      return _buildDetectedLocation(
         country: country,
-        city: city.isEmpty ? 'موقعي الحالي' : city,
+        city: city,
+        countryCode: countryCode,
         latitude: lat,
         longitude: lon,
         utcOffset: utcHours,
-        methodName: 'رابطة العالم الإسلامي (تحديد تلقائي)',
-        methodId: 3,
-        fajrAngle: 18.0,
-        ishaAngle: 17.0,
       );
     } catch (_) {
       return null;
     }
   }
 
+  static LocationModel _buildDetectedLocation({
+    required String country,
+    required String city,
+    required String countryCode,
+    required double latitude,
+    required double longitude,
+    required double utcOffset,
+  }) {
+    final cNorm = country.trim().toLowerCase();
+    int methodId = 3;
+    String methodName = 'رابطة العالم الإسلامي (تحديد تلقائي)';
+    double fajr = 18.0;
+    double isha = 17.0;
+    bool interval90 = false;
+
+    if (countryCode == 'EG' || cNorm == 'egypt' || cNorm == 'مصر') {
+      methodId = 5;
+      methodName = 'الهيئة المصرية العامة للمساحة';
+      fajr = 19.5;
+      isha = 17.5;
+    } else if (countryCode == 'SA' || cNorm.contains('saudi') || cNorm == 'السعودية') {
+      methodId = 4;
+      methodName = 'أم القرى - مكة المكرمة';
+      fajr = 18.5;
+      isha = 18.5;
+      interval90 = true;
+    } else if (countryCode == 'KW' || cNorm == 'kuwait') {
+      methodId = 9;
+      methodName = 'وزارة الأوقاف - الكويت';
+      isha = 17.5;
+    } else if (countryCode == 'QA' || cNorm == 'qatar') {
+      methodId = 10;
+      methodName = 'قطر';
+      isha = 18.0;
+      interval90 = true;
+    } else if (countryCode == 'AE' || cNorm.contains('emirates')) {
+      methodId = 16;
+      methodName = 'دبي / الإمارات';
+      fajr = 18.2;
+      isha = 18.2;
+    } else if (countryCode == 'JO' || cNorm == 'jordan') {
+      methodId = 23;
+      methodName = 'وزارة الأوقاف - الأردن';
+      isha = 18.0;
+    } else if (countryCode == 'TR' || cNorm == 'turkey' || cNorm == 'türkiye') {
+      methodId = 13;
+      methodName = 'رئاسة الشؤون الدينية التركية (Diyanet)';
+    } else if (countryCode == 'MA' || cNorm == 'morocco') {
+      methodId = 21;
+      methodName = 'وزارة الأوقاف - المغرب';
+      fajr = 19.0;
+    } else if (countryCode == 'DZ' || cNorm == 'algeria') {
+      methodId = 19;
+      methodName = 'الجزائر (الشؤون الدينية)';
+    } else if (countryCode == 'TN' || cNorm == 'tunisia') {
+      methodId = 18;
+      methodName = 'تونس (الشؤون الدينية)';
+      isha = 18.0;
+    } else if (countryCode == 'US' || countryCode == 'CA' || cNorm.contains('united states') || cNorm == 'canada') {
+      methodId = 2;
+      methodName = 'الجمعية الإسلامية بأمريكا الشمالية (ISNA)';
+      fajr = 15.0;
+      isha = 15.0;
+    }
+
+    return LocationModel(
+      country: country.isEmpty ? 'تحديد تلقائي' : country,
+      city: city.isEmpty ? 'موقعي الحالي' : city,
+      latitude: latitude,
+      longitude: longitude,
+      utcOffset: utcOffset,
+      methodName: methodName,
+      methodId: methodId,
+      fajrAngle: fajr,
+      ishaAngle: isha,
+      ishaInterval90: interval90,
+    );
+  }
+
   /// Effective UTC offset accounting for standard time & DST in Egypt/Palestine.
   static double getEffectiveUtcOffset(LocationModel loc, DateTime date) {
     final dayOnly = DateTime(date.year, date.month, date.day);
-    if (loc.country == 'مصر') {
+    final countryLower = loc.country.trim().toLowerCase();
+    if (countryLower == 'مصر' || countryLower == 'egypt') {
       final dstStart = _lastWeekdayOfMonth(date.year, 4, DateTime.friday);
       final dstEnd = _lastWeekdayOfMonth(date.year, 10, DateTime.thursday);
       final isDst = !dayOnly.isBefore(dstStart) && !dayOnly.isAfter(dstEnd);
       return isDst ? 3.0 : 2.0;
     }
-    if (loc.country == 'فلسطين') {
+    if (countryLower == 'فلسطين' ||
+        countryLower == 'palestine' ||
+        countryLower.contains('palestin')) {
       final dstStart = _lastWeekdayOfMonth(date.year, 3, DateTime.saturday);
       final dstEnd = _lastWeekdayOfMonth(date.year, 10, DateTime.saturday);
       final isDst = !dayOnly.isBefore(dstStart) && dayOnly.isBefore(dstEnd);
       return isDst ? 3.0 : 2.0;
     }
     return loc.utcOffset;
+  }
+
+  /// Returns wall-clock DateTime in [loc]'s timezone corresponding to the current instant.
+  static DateTime nowInLocation(LocationModel loc, {DateTime? now}) {
+    final instant = (now ?? DateTime.now()).toUtc();
+    final offsetHours = getEffectiveUtcOffset(loc, instant);
+    final shifted = instant.add(Duration(minutes: (offsetHours * 60).round()));
+    return DateTime(
+      shifted.year,
+      shifted.month,
+      shifted.day,
+      shifted.hour,
+      shifted.minute,
+      shifted.second,
+    );
+  }
+
+  /// Converts a city wall-clock [cityWallTime] to the device's local [DateTime].
+  static DateTime toDeviceLocalTime(LocationModel loc, DateTime cityWallTime) {
+    final offsetMins = (getEffectiveUtcOffset(loc, cityWallTime) * 60).round();
+    final utcInstant = DateTime.utc(
+      cityWallTime.year,
+      cityWallTime.month,
+      cityWallTime.day,
+      cityWallTime.hour,
+      cityWallTime.minute,
+      cityWallTime.second,
+    ).subtract(Duration(minutes: offsetMins));
+    return utcInstant.toLocal();
   }
 
   static DateTime _lastWeekdayOfMonth(int year, int month, int weekday) {
@@ -333,11 +486,12 @@ class PrayerTimesService {
   static List<PrayerTimeItem> getTodayPrayerTimes({
     LocationModel? location,
     DateTime? date,
+    bool hanafiAsr = false,
   }) {
     final loc = location ?? LocationsData.allLocations.first;
-    final now = date ?? DateTime.now();
+    final now = date ?? nowInLocation(loc);
 
-    final timesMap = _calculateAstronomicalTimes(loc, now);
+    final timesMap = _calculateAstronomicalTimes(loc, now, hanafiAsr: hanafiAsr);
 
     final rawList = [
       PrayerTimeItem(nameArabic: 'الفَجْر', nameEnglish: 'Fajr', time: timesMap['Fajr']!),
@@ -351,65 +505,191 @@ class PrayerTimesService {
     return markNextPrayer(rawList, referenceTime: now);
   }
 
-  static List<PrayerTimeItem>? _parseAladhanBody(String responseBody, DateTime now) {
-    final body = jsonDecode(responseBody);
-    final timings = body['data']?['timings'] as Map<String, dynamic>?;
-    if (timings == null) return null;
+  static List<PrayerTimeItem>? _parseAladhanBody(
+    String responseBody,
+    DateTime cityNow, {
+    String? dateKeyForHijri,
+  }) {
+    try {
+      final body = jsonDecode(responseBody);
+      if (body is! Map<String, dynamic>) return null;
+      final data = body['data'];
+      if (data is! Map<String, dynamic>) return null;
+      final timings = data['timings'];
+      if (timings is! Map<String, dynamic>) return null;
 
-    DateTime parseTimeStr(String str) {
-      final parts = str.split(':');
-      final h = int.parse(parts[0].trim());
-      final m = int.parse(parts[1].split(' ')[0].trim());
-      return DateTime(now.year, now.month, now.day, h, m);
+      if (dateKeyForHijri != null) {
+        final hijri = data['date']?['hijri'];
+        if (hijri is Map<String, dynamic>) {
+          final day = hijri['day']?.toString() ?? '';
+          final monthAr = hijri['month']?['ar']?.toString() ?? '';
+          final year = hijri['year']?.toString() ?? '';
+          if (day.isNotEmpty && monthAr.isNotEmpty && year.isNotEmpty) {
+            final dInt = int.tryParse(day) ?? 1;
+            _apiHijriDates[dateKeyForHijri] = '$dInt $monthAr $year هـ';
+          }
+        }
+      }
+
+      DateTime? parseTimeStr(dynamic rawVal) {
+        if (rawVal is! String) return null;
+        final clean = rawVal.split(' ').first.trim();
+        final parts = clean.split(':');
+        if (parts.length < 2) return null;
+        final h = int.tryParse(parts[0].trim());
+        final m = int.tryParse(parts[1].trim());
+        if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+          return null;
+        }
+        return DateTime(cityNow.year, cityNow.month, cityNow.day, h, m);
+      }
+
+      final fajr = parseTimeStr(timings['Fajr']);
+      final sunrise = parseTimeStr(timings['Sunrise']);
+      final dhuhr = parseTimeStr(timings['Dhuhr']);
+      final asr = parseTimeStr(timings['Asr']);
+      final maghrib = parseTimeStr(timings['Maghrib']);
+      final isha = parseTimeStr(timings['Isha']);
+      if (fajr == null ||
+          sunrise == null ||
+          dhuhr == null ||
+          asr == null ||
+          maghrib == null ||
+          isha == null) {
+        return null;
+      }
+
+      final adjMaghrib =
+          maghrib.isBefore(dhuhr) ? maghrib.add(const Duration(days: 1)) : maghrib;
+      final adjIsha =
+          isha.isBefore(dhuhr) ? isha.add(const Duration(days: 1)) : isha;
+
+      final rawList = [
+        PrayerTimeItem(nameArabic: 'الفَجْر', nameEnglish: 'Fajr', time: fajr),
+        PrayerTimeItem(nameArabic: 'الشُّرُوق', nameEnglish: 'Sunrise', time: sunrise),
+        PrayerTimeItem(nameArabic: 'الظُّهْر', nameEnglish: 'Dhuhr', time: dhuhr),
+        PrayerTimeItem(nameArabic: 'العَصْر', nameEnglish: 'Asr', time: asr),
+        PrayerTimeItem(nameArabic: 'المَغْرِب', nameEnglish: 'Maghrib', time: adjMaghrib),
+        PrayerTimeItem(nameArabic: 'العِشَاء', nameEnglish: 'Isha', time: adjIsha),
+      ];
+
+      return markNextPrayer(rawList, referenceTime: cityNow);
+    } catch (_) {
+      return null;
     }
+  }
 
-    final rawList = [
-      PrayerTimeItem(nameArabic: 'الفَجْر', nameEnglish: 'Fajr', time: parseTimeStr(timings['Fajr'])),
-      PrayerTimeItem(nameArabic: 'الشُّرُوق', nameEnglish: 'Sunrise', time: parseTimeStr(timings['Sunrise'])),
-      PrayerTimeItem(nameArabic: 'الظُّهْر', nameEnglish: 'Dhuhr', time: parseTimeStr(timings['Dhuhr'])),
-      PrayerTimeItem(nameArabic: 'العَصْر', nameEnglish: 'Asr', time: parseTimeStr(timings['Asr'])),
-      PrayerTimeItem(nameArabic: 'المَغْرِب', nameEnglish: 'Maghrib', time: parseTimeStr(timings['Maghrib'])),
-      PrayerTimeItem(nameArabic: 'العِشَاء', nameEnglish: 'Isha', time: parseTimeStr(timings['Isha'])),
-    ];
-
-    return markNextPrayer(rawList, referenceTime: now);
+  static String? getVerifiedHijriDateForNow(DateTime date, {int offsetDays = 0}) {
+    if (offsetDays == 0) {
+      final dateStr = DateFormat('yyyy-MM-dd', 'en').format(date);
+      final apiHijri = _apiHijriDates[dateStr];
+      if (apiHijri != null && apiHijri.isNotEmpty) return apiHijri;
+    }
+    return null;
   }
 
   /// Tries to fetch verified ministerial prayer times from Aladhan API by coordinates,
   /// uses persistent daily cache, and falls back to the astronomical engine.
-  static Future<List<PrayerTimeItem>> fetchPrayerTimesWithFallback(LocationModel loc) async {
-    final now = DateTime.now();
-    final dateStr = DateFormat('yyyy-MM-dd', 'en').format(now);
-    final cacheKey = '${loc.country}_${loc.governorate ?? ''}_${loc.city}_${loc.methodId}_${loc.latitude.toStringAsFixed(3)}_${loc.longitude.toStringAsFixed(3)}_$dateStr';
-
-    if (_cache.containsKey(cacheKey)) {
-      final updated = markNextPrayer(_cache[cacheKey]!, referenceTime: now);
-      _cache[cacheKey] = updated;
-      return updated;
+  static Future<List<PrayerTimeItem>> fetchPrayerTimesWithFallback(
+    LocationModel loc, {
+    bool? hanafiAsrOverride,
+  }) async {
+    bool useHanafi = hanafiAsrOverride ?? false;
+    if (hanafiAsrOverride == null) {
+      try {
+        final storage = await StorageService.getInstance();
+        useHanafi = storage.useHanafiAsr;
+      } catch (_) {}
     }
 
+    final cityNow = nowInLocation(loc);
+    final dateStr = DateFormat('yyyy-MM-dd', 'en').format(cityNow);
+    final school = useHanafi ? 1 : 0;
+    final methodParam = loc.methodId > 0 ? loc.methodId : 3;
+    final cacheKey =
+        '${loc.country}_${loc.governorate ?? ''}_${loc.city}_${methodParam}_s${school}_${loc.latitude.toStringAsFixed(3)}_${loc.longitude.toStringAsFixed(3)}_$dateStr';
+
+    final existing = _cache[cacheKey];
+    if (existing != null) {
+      final staleOffline = existing.fromOfflineFallback &&
+          DateTime.now().difference(existing.fetchedAt).inMinutes >= 5;
+      if (!staleOffline) {
+        return markNextPrayer(existing.items, referenceTime: cityNow);
+      }
+    }
+
+    final inFlight = _inFlight[cacheKey];
+    if (inFlight != null) {
+      final res = await inFlight;
+      return markNextPrayer(res, referenceTime: nowInLocation(loc));
+    }
+
+    final future = _fetchAndCache(
+      loc: loc,
+      cityNow: cityNow,
+      dateStr: dateStr,
+      methodId: methodParam,
+      school: school,
+      useHanafi: useHanafi,
+      cacheKey: cacheKey,
+    );
+    _inFlight[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlight.remove(cacheKey);
+    }
+  }
+
+  static Future<List<PrayerTimeItem>> _fetchAndCache({
+    required LocationModel loc,
+    required DateTime cityNow,
+    required String dateStr,
+    required int methodId,
+    required int school,
+    required bool useHanafi,
+    required String cacheKey,
+  }) async {
     try {
       final storage = await StorageService.getInstance();
       final persistedJson = storage.getCachedPrayerTimesJson(cacheKey);
       if (persistedJson != null) {
-        final parsed = _parseAladhanBody(persistedJson, now);
+        final parsed = _parseAladhanBody(
+          persistedJson,
+          cityNow,
+          dateKeyForHijri: dateStr,
+        );
         if (parsed != null) {
-          _cache[cacheKey] = parsed;
+          _cache[cacheKey] = _CachedPrayerEntry(
+            items: parsed,
+            fromOfflineFallback: false,
+            fetchedAt: DateTime.now(),
+            hijriDate: _apiHijriDates[dateStr],
+          );
           return parsed;
         }
       }
     } catch (_) {}
 
     try {
-      final apiDate = DateFormat('dd-MM-yyyy', 'en').format(now);
+      final apiDate = DateFormat('dd-MM-yyyy', 'en').format(cityNow);
       final url = Uri.parse(
-        'https://api.aladhan.com/v1/timings/$apiDate?latitude=${loc.latitude}&longitude=${loc.longitude}&method=${loc.methodId}',
+        'https://api.aladhan.com/v1/timings/$apiDate?latitude=${loc.latitude}&longitude=${loc.longitude}&method=$methodId&school=$school',
       );
       final response = await http.get(url).timeout(const Duration(seconds: 4));
       if (response.statusCode == 200) {
-        final items = _parseAladhanBody(response.body, now);
+        final items = _parseAladhanBody(
+          response.body,
+          cityNow,
+          dateKeyForHijri: dateStr,
+        );
         if (items != null) {
-          _cache[cacheKey] = items;
+          _cache[cacheKey] = _CachedPrayerEntry(
+            items: items,
+            fromOfflineFallback: false,
+            fetchedAt: DateTime.now(),
+            hijriDate: _apiHijriDates[dateStr],
+          );
           try {
             final storage = await StorageService.getInstance();
             await storage.saveCachedPrayerTimesJson(cacheKey, response.body);
@@ -421,13 +701,25 @@ class PrayerTimesService {
       // Fallback to local astronomical engine
     }
 
-    final localList = getTodayPrayerTimes(location: loc, date: now);
-    _cache[cacheKey] = localList;
+    final localList = getTodayPrayerTimes(
+      location: loc,
+      date: cityNow,
+      hanafiAsr: useHanafi,
+    );
+    _cache[cacheKey] = _CachedPrayerEntry(
+      items: localList,
+      fromOfflineFallback: true,
+      fetchedAt: DateTime.now(),
+    );
     return localList;
   }
 
   /// High precision Astronomical Calculation Engine for any latitude and longitude
-  static Map<String, DateTime> _calculateAstronomicalTimes(LocationModel loc, DateTime date) {
+  static Map<String, DateTime> _calculateAstronomicalTimes(
+    LocationModel loc,
+    DateTime date, {
+    bool hanafiAsr = false,
+  }) {
     double degToRad(double deg) => deg * (math.pi / 180.0);
     double radToDeg(double rad) => rad * (180.0 / math.pi);
     double fixAngle(double a) => a - 360.0 * (a / 360.0).floor();
@@ -458,7 +750,7 @@ class PrayerTimesService {
     final cosE = math.cos(degToRad(e));
 
     final ra = fixAngle(radToDeg(math.atan2(cosE * sinL, cosL))) / 15.0;
-    final decl = radToDeg(math.asin(sinE * sinL));
+    final decl = radToDeg(math.asin((sinE * sinL).clamp(-1.0, 1.0)));
 
     // Equation of Time in hours (wrapped to [-12, 12])
     double eot = (q / 15.0) - ra;
@@ -469,44 +761,79 @@ class PrayerTimesService {
     final solarNoon = fixHour(12.0 + offsetHours - (loc.longitude / 15.0) - eot);
 
     double? hourAngle(double angle) {
-      final latRad = degToRad(loc.latitude);
+      final safeLat = loc.latitude.clamp(-89.9, 89.9);
+      final latRad = degToRad(safeLat);
       final declRad = degToRad(decl);
-      final cosH = (math.sin(degToRad(-angle)) - (math.sin(latRad) * math.sin(declRad))) /
-          (math.cos(latRad) * math.cos(declRad));
-      if (cosH < -1.0 || cosH > 1.0) return null;
+      final denom = math.cos(latRad) * math.cos(declRad);
+      if (denom.abs() < 1e-9) return null;
+      final cosH =
+          (math.sin(degToRad(-angle)) - (math.sin(latRad) * math.sin(declRad))) /
+              denom;
+      if (!cosH.isFinite || cosH < -1.0 || cosH > 1.0) return null;
       return radToDeg(math.acos(cosH)) / 15.0;
     }
 
     final h0 = hourAngle(0.833) ?? 6.0;
-    final hFajr = hourAngle(loc.fajrAngle) ?? (h0 + 1.5);
-    final asrAngle = -radToDeg(math.atan(1.0 / (1.0 + math.tan(degToRad((loc.latitude - decl).abs())))));
+    // Standard Angle-Based high-latitude approximation when Twilight does not end.
+    final nightHours = (24.0 - 2.0 * h0).clamp(1.0, 22.0);
+    final hFajr =
+        hourAngle(loc.fajrAngle) ?? (h0 + (loc.fajrAngle / 60.0) * nightHours);
+    final asrFactor = hanafiAsr ? 2.0 : 1.0;
+    final asrAngle = -radToDeg(
+      math.atan(1.0 / (asrFactor + math.tan(degToRad((loc.latitude - decl).abs())))),
+    );
     final hAsr = hourAngle(asrAngle) ?? 3.0;
-    final hIsha = loc.ishaInterval90 ? (h0 + 1.5) : (hourAngle(loc.ishaAngle) ?? (h0 + 1.5));
+    final hIsha = loc.ishaInterval90
+        ? (h0 + 1.5)
+        : (hourAngle(loc.ishaAngle) ??
+            (h0 + (loc.ishaAngle / 60.0) * nightHours));
 
-    final fajrHours = fixHour(solarNoon - hFajr);
-    final sunriseHours = fixHour(solarNoon - h0);
-    final dhuhrHours = solarNoon;
-    final asrHours = fixHour(solarNoon + hAsr);
-    final maghribHours = fixHour(solarNoon + h0);
-    final ishaHours = loc.ishaInterval90 ? fixHour(maghribHours + 1.5) : fixHour(solarNoon + hIsha);
+    final rawFajr = solarNoon - hFajr;
+    final rawSunrise = solarNoon - h0;
+    final rawDhuhr = solarNoon;
+    final rawAsr = solarNoon + hAsr;
+    final rawMaghrib = solarNoon + h0;
+    final rawIsha = loc.ishaInterval90 ? (rawMaghrib + 1.5) : (solarNoon + hIsha);
 
-    DateTime toDate(double h) {
+    DateTime toDateWithDayDelta(double rawH) {
+      int dayDelta = 0;
+      double h = rawH;
+      if (h < 0) {
+        dayDelta = -1;
+        h = fixHour(h);
+      } else if (h >= 24.0) {
+        dayDelta = 1;
+        h = fixHour(h);
+      }
       int hour = h.floor() % 24;
       int min = ((h - h.floor()) * 60.0).round();
       if (min >= 60) {
         hour = (hour + 1) % 24;
         min -= 60;
       }
-      return DateTime(date.year, date.month, date.day, hour, min);
+      return DateTime(date.year, date.month, date.day + dayDelta, hour, min);
+    }
+
+    final fajrDt = toDateWithDayDelta(rawFajr);
+    final sunriseDt = toDateWithDayDelta(rawSunrise);
+    final dhuhrDt = toDateWithDayDelta(rawDhuhr);
+    final asrDt = toDateWithDayDelta(rawAsr);
+    var maghribDt = toDateWithDayDelta(rawMaghrib);
+    var ishaDt = toDateWithDayDelta(rawIsha);
+    if (maghribDt.isBefore(dhuhrDt)) {
+      maghribDt = maghribDt.add(const Duration(days: 1));
+    }
+    if (ishaDt.isBefore(maghribDt)) {
+      ishaDt = ishaDt.add(const Duration(days: 1));
     }
 
     return {
-      'Fajr': toDate(fajrHours),
-      'Sunrise': toDate(sunriseHours),
-      'Dhuhr': toDate(dhuhrHours),
-      'Asr': toDate(asrHours),
-      'Maghrib': toDate(maghribHours),
-      'Isha': toDate(ishaHours),
+      'Fajr': fajrDt,
+      'Sunrise': sunriseDt,
+      'Dhuhr': dhuhrDt,
+      'Asr': asrDt,
+      'Maghrib': maghribDt,
+      'Isha': ishaDt,
     };
   }
 
@@ -543,11 +870,15 @@ class PrayerTimesService {
     return dirs[idx];
   }
 
-  /// Formatted Islamic Hijri Date string using the Kuwaiti Tabular Calendar algorithm.
-  static String getApproximateHijriDate(DateTime date) {
-    int y = date.year;
-    int m = date.month;
-    final d = date.day;
+  /// Formatted Islamic Hijri Date string using the Kuwaiti Tabular Calendar algorithm,
+  /// optionally adjusted by [offsetDays] (-2..+2) to align with local moon sighting.
+  static String getApproximateHijriDate(DateTime date, {int offsetDays = 0}) {
+    final adjusted = offsetDays == 0
+        ? date
+        : date.add(Duration(days: offsetDays.clamp(-2, 2)));
+    int y = adjusted.year;
+    int m = adjusted.month;
+    final d = adjusted.day;
 
     if (m < 3) {
       y -= 1;

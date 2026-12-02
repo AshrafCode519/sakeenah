@@ -19,6 +19,8 @@ class QuranIndexScreen extends StatefulWidget {
 class _QuranIndexScreenState extends State<QuranIndexScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  late final TextEditingController _surahSearchController;
+  late final TextEditingController _ayahSearchController;
   String _surahQuery = '';
   String _ayahQuery = '';
   String _filterType = 'all'; // 'all', 'Meccan', 'Medinan'
@@ -32,12 +34,16 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
+    _surahSearchController = TextEditingController();
+    _ayahSearchController = TextEditingController();
     _initData();
   }
 
   @override
   void dispose() {
+    _surahSearchController.dispose();
+    _ayahSearchController.dispose();
     _tabController.dispose();
     super.dispose();
   }
@@ -64,7 +70,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
   void _onAyahSearchChanged(String val) {
     setState(() {
       _ayahQuery = val;
-      if (!_datasetReady || ArabicUtils.normalizeArabic(val).length < 2) {
+      if (!_datasetReady || ArabicUtils.normalizeForQuranSearch(val).length < 2) {
         _ayahResults = const [];
       } else {
         _ayahResults = Quran15LinesService.instance.searchAyahs(val, limit: 80);
@@ -115,6 +121,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
           tabs: [
             const Tab(text: 'السور'),
             const Tab(text: 'الأجزاء والأحزاب'),
+            Tab(text: 'السجدات (${ArabicUtils.toArabicDigits(Quran15LinesService.sajdahReferences.length)})'),
             const Tab(text: 'بحث الآيات'),
             Tab(text: 'الفواصل والملاحظات (${ArabicUtils.toArabicDigits(_bookmarks.length + _notes.length)})'),
           ],
@@ -128,6 +135,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
             children: [
               _buildSurahsTab(isDark),
               _buildJuzHizbTab(isDark),
+              _buildSajdahsTab(isDark),
               _buildAyahSearchTab(isDark),
               _buildBookmarksNotesTab(isDark),
             ],
@@ -162,11 +170,21 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
           child: Column(
             children: [
               TextField(
+                controller: _surahSearchController,
                 onChanged: (val) => setState(() => _surahQuery = val),
                 decoration: InputDecoration(
                   hintText: 'ابحث عن سورة بالاسم أو الرقم...',
                   hintStyle: AppTypography.cairo(color: AppColors.textMuted, fontSize: 14),
                   prefixIcon: const Icon(Icons.search_rounded, color: AppColors.gold),
+                  suffixIcon: _surahQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded),
+                          onPressed: () {
+                            _surahSearchController.clear();
+                            setState(() => _surahQuery = '');
+                          },
+                        )
+                      : null,
                   filled: true,
                   fillColor: isDark ? AppColors.darkCard : AppColors.parchment,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -181,13 +199,13 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
                 ),
               ),
               const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
                   _buildFilterChip('الكل', 'all', isDark),
-                  const SizedBox(width: 8),
                   _buildFilterChip('السور المكية (٨٦)', 'Meccan', isDark),
-                  const SizedBox(width: 8),
                   _buildFilterChip('السور المدنية (٢٨)', 'Medinan', isDark),
                 ],
               ),
@@ -277,14 +295,19 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
                   title: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'سورة ${surah.name}',
-                        style: AppTypography.amiri(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : AppColors.textDark,
+                      Expanded(
+                        child: Text(
+                          'سورة ${surah.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.amiri(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : AppColors.textDark,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         surah.englishName,
                         style: AppTypography.cairo(
@@ -294,7 +317,10 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
                       ),
                     ],
                   ),
-                  subtitle: Row(
+                  subtitle: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -313,14 +339,12 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
                       Text(
                         '${ArabicUtils.toArabicDigits(surah.numberOfAyahs)} آيات',
                         style: AppTypography.cairo(fontSize: 12, color: AppColors.textMuted),
                       ),
-                      const Spacer(),
                       Text(
-                        'صفحة ${ArabicUtils.toArabicDigits(surah.startPage)}',
+                        '• صفحة ${ArabicUtils.toArabicDigits(surah.startPage)}',
                         style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),
                       ),
                     ],
@@ -452,14 +476,90 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
     );
   }
 
+  Widget _buildSajdahsTab(bool isDark) {
+    final sajdahs = Quran15LinesService.sajdahReferences;
+    return ListView.separated(
+      padding: const EdgeInsets.all(16),
+      itemCount: sajdahs.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, idx) {
+        final ref = sajdahs[idx];
+        final surah =
+            QuranData.allSurahs[(ref.surahNumber - 1).clamp(0, 113)];
+        final page = _datasetReady
+            ? Quran15LinesService.instance.getPageForAyah(
+                ref.surahNumber,
+                ref.ayahNumber,
+              )
+            : surah.startPage;
+
+        return Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: AppColors.gold.withValues(alpha: 0.25)),
+          ),
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            leading: CircleAvatar(
+              backgroundColor: AppColors.gold.withValues(alpha: 0.18),
+              child: Text(
+                ArabicUtils.toArabicDigits(idx + 1),
+                style: AppTypography.cairo(
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.goldLight : AppColors.primaryDark,
+                ),
+              ),
+            ),
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'سورة ${surah.name} • آية ${ArabicUtils.toArabicDigits(ref.ayahNumber)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.amiri(
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : AppColors.textDark,
+                    ),
+                  ),
+                ),
+                const Text(
+                  ' ۩ ',
+                  style: TextStyle(fontSize: 18, color: AppColors.goldDark),
+                ),
+              ],
+            ),
+            subtitle: Text(
+              'صفحة ${ArabicUtils.toArabicDigits(page)} • ${Quran15LinesService.getJuzForPage(page) > 0 ? ArabicUtils.getJuzName(Quran15LinesService.getJuzForPage(page)) : ""}',
+              style: AppTypography.cairo(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios_rounded,
+                size: 14, color: AppColors.gold),
+            onTap: () => _openSurah(
+              surahNumber: ref.surahNumber,
+              initialAyah: ref.ayahNumber,
+              initialPage: page,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildAyahSearchTab(bool isDark) {
-    final normalized = ArabicUtils.normalizeArabic(_ayahQuery);
+    final normalized = ArabicUtils.normalizeForQuranSearch(_ayahQuery);
 
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
           child: TextField(
+            controller: _ayahSearchController,
             onChanged: _onAyahSearchChanged,
             decoration: InputDecoration(
               hintText: 'ابحث في جميع آيات القرآن (بدون الحاجة لتشكيل أو إنترنت)...',
@@ -468,7 +568,10 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
               suffixIcon: _ayahQuery.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.clear_rounded),
-                      onPressed: () => _onAyahSearchChanged(''),
+                      onPressed: () {
+                        _ayahSearchController.clear();
+                        _onAyahSearchChanged('');
+                      },
                     )
                   : null,
               filled: true,
@@ -538,21 +641,26 @@ class _QuranIndexScreenState extends State<QuranIndexScreen>
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.gold.withValues(alpha: 0.16),
-                                            borderRadius: BorderRadius.circular(10),
-                                          ),
-                                          child: Text(
-                                            'سورة ${item.surah.name} • آية ${ArabicUtils.toArabicDigits(item.ayahNumberInSurah)}',
-                                            style: AppTypography.cairo(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.bold,
-                                              color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                                        Flexible(
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.gold.withValues(alpha: 0.16),
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              'سورة ${item.surah.name} • آية ${ArabicUtils.toArabicDigits(item.ayahNumberInSurah)}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.cairo(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                                              ),
                                             ),
                                           ),
                                         ),
+                                        const SizedBox(width: 8),
                                         Text(
                                           'صفحة ${ArabicUtils.toArabicDigits(item.pageNumber)}',
                                           style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),

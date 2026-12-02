@@ -57,9 +57,10 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
     _load();
   }
 
-  Future<void> _openCreateDialog() async {
-    int selectedDays = 30;
-    int startFrom = 1;
+  Future<void> _openCreateDialog({KhatmahPlan? existing}) async {
+    int selectedDays = existing?.targetDays ?? 30;
+    int startFrom = existing?.startPage ?? 1;
+    final bool isEditing = existing != null;
     final presets = [
       (days: 15, label: 'ختمة سريعة (١٥ يوماً — جزآن/يوم)'),
       (days: 30, label: 'ختمة شهرية (٣٠ يوماً — جزء/يوم)'),
@@ -72,7 +73,7 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(
-            'إنشاء خطة ختمة ذكية',
+            isEditing ? 'تعديل خطة الختمة' : 'إنشاء خطة ختمة ذكية',
             style: AppTypography.cairo(fontWeight: FontWeight.bold),
           ),
           content: SingleChildScrollView(
@@ -104,36 +105,39 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
                     onTap: () => setLocal(() => selectedDays = p.days),
                   );
                 }),
-                const Divider(),
-                Text(
-                  'نقطة البدء:',
-                  style: AppTypography.cairo(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.goldDark,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: Text('من أول المصحف (ص ١)',
-                          style: AppTypography.cairo(fontSize: 12)),
-                      selected: startFrom == 1,
-                      onSelected: (_) => setLocal(() => startFrom = 1),
+                if (!isEditing) ...[
+                  const Divider(),
+                  Text(
+                    'نقطة البدء:',
+                    style: AppTypography.cairo(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.goldDark,
                     ),
-                    if (_bookmarkPage > 1)
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
                       ChoiceChip(
-                        label: Text(
-                            'من الفاصلة (ص ${ArabicUtils.toArabicDigits(_bookmarkPage)})',
+                        label: Text('من أول المصحف (ص ١)',
                             style: AppTypography.cairo(fontSize: 12)),
-                        selected: startFrom == _bookmarkPage,
-                        onSelected: (_) =>
-                            setLocal(() => startFrom = _bookmarkPage),
+                        selected: startFrom == 1,
+                        onSelected: (_) => setLocal(() => startFrom = 1),
                       ),
-                  ],
-                ),
+                      if (_bookmarkPage > 1)
+                        ChoiceChip(
+                          label: Text(
+                              'من الفاصلة (ص ${ArabicUtils.toArabicDigits(_bookmarkPage)})',
+                              style: AppTypography.cairo(fontSize: 12)),
+                          selected: startFrom == _bookmarkPage,
+                          onSelected: (_) =>
+                              setLocal(() => startFrom = _bookmarkPage),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -145,7 +149,10 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text('بدء الخطة', style: AppTypography.cairo(color: Colors.white)),
+              child: Text(
+                isEditing ? 'حفظ التعديل' : 'بدء الخطة',
+                style: AppTypography.cairo(color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -153,11 +160,53 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
     );
 
     if (confirmed == true) {
-      await _createPlan(
-        selectedDays,
-        'ختمة ${ArabicUtils.toArabicDigits(selectedDays)} يوماً',
-        startFrom,
-      );
+      if (isEditing) {
+        final storage = await StorageService.getInstance();
+        await storage.saveKhatmahPlan(
+          existing.copyWith(
+            title: 'ختمة ${ArabicUtils.toArabicDigits(selectedDays)} يوماً',
+            targetDays: selectedDays,
+          ),
+        );
+        _load();
+      } else {
+        await _createPlan(
+          selectedDays,
+          'ختمة ${ArabicUtils.toArabicDigits(selectedDays)} يوماً',
+          startFrom,
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmDeletePlan() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('إنهاء خطة الختمة الحالية؟',
+            style: AppTypography.cairo(fontWeight: FontWeight.bold)),
+        content: Text(
+          'سيتم إزالة الخطة الحالية ويمكنك إنشاء خطة ختمة جديدة في أي وقت (سيظل سجل التزامك اليومي محفوظاً).',
+          style: AppTypography.cairo(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('إبقاء الخطة', style: AppTypography.cairo()),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('حذف الخطة',
+                style: AppTypography.cairo(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      final storage = await StorageService.getInstance();
+      await storage.clearKhatmahPlan();
+      _load();
     }
   }
 
@@ -280,24 +329,33 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                plan.title,
-                style: AppTypography.cairo(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.goldLight,
+              Expanded(
+                child: Text(
+                  plan.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.cairo(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.goldLight,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.gold.withValues(alpha: 0.2),
+                  color: (plan.isCompleted ? AppColors.success : AppColors.gold)
+                      .withValues(alpha: 0.22),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  '${ArabicUtils.toArabicDigits(pct)}%',
+                  plan.isCompleted
+                      ? 'مكتملة ١٠٠%'
+                      : '${ArabicUtils.toArabicDigits(pct)}%',
                   style: AppTypography.cairo(
+                    fontSize: 12,
                     fontWeight: FontWeight.bold,
                     color: AppColors.goldLight,
                   ),
@@ -312,7 +370,9 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
               value: plan.progressRatio,
               minHeight: 10,
               backgroundColor: Colors.white24,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.gold),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                plan.isCompleted ? AppColors.success : AppColors.gold,
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -322,12 +382,14 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
                 'الصفحة الحالية',
                 '${ArabicUtils.toArabicDigits(plan.currentPage)} / ٦٠٤',
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               _statBox(
-                'الورد المطلوب اليوم',
-                '${ArabicUtils.toArabicDigits(dailyNeeded)} صفحة',
+                plan.isCompleted ? 'المتبقي' : 'الورد اليومي',
+                plan.isCompleted
+                    ? '٠ صفحة'
+                    : '${ArabicUtils.toArabicDigits(dailyNeeded)} ص/يوم',
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               _statBox(
                 'موعد الختم',
                 endDateStr,
@@ -342,49 +404,72 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              delta >= 0
-                  ? 'أداؤك منتظم ومتقدّم عن الجدول بـ ${ArabicUtils.toArabicDigits(delta)} صفحة'
-                  : 'تحتاج لقراءة ${ArabicUtils.toArabicDigits(delta.abs())} صفحة لتلحق بالخطة الأصلية (${ArabicUtils.toArabicDigits(plan.remainingPages)} صفحة متبقية)',
+              plan.isCompleted
+                  ? 'هنيئاً لك إتمام كتاب الله! نسأل الله لك القبول والرفعة بالقرآن.'
+                  : delta >= 0
+                      ? 'أداؤك منتظم ومتقدّم عن الجدول بـ ${ArabicUtils.toArabicDigits(delta)} صفحة'
+                      : 'تحتاج لقراءة ${ArabicUtils.toArabicDigits(delta.abs())} صفحة لتلحق بالخطة الأصلية (${ArabicUtils.toArabicDigits(plan.remainingPages)} صفحة متبقية)',
               style: AppTypography.cairo(fontSize: 12.5, color: Colors.white),
               textAlign: TextAlign.center,
             ),
           ),
           const SizedBox(height: 16),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.gold,
+              foregroundColor: AppColors.primaryDark,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: Icon(plan.isCompleted
+                ? Icons.add_task_rounded
+                : Icons.menu_book_rounded),
+            label: Text(
+              plan.isCompleted
+                  ? 'ابدأ ختمة جديدة'
+                  : 'اقرأ وردك الآن (ص ${ArabicUtils.toArabicDigits(plan.currentPage)})',
+              style: AppTypography.cairo(fontWeight: FontWeight.bold),
+            ),
+            onPressed: plan.isCompleted
+                ? () => _openCreateDialog()
+                : () => _openMushafAtPage(plan.currentPage),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
-                flex: 2,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.gold,
-                    foregroundColor: AppColors.primaryDark,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.menu_book_rounded),
-                  label: Text(
-                    'اقرأ وردك الآن (ص ${ArabicUtils.toArabicDigits(plan.currentPage)})',
-                    style: AppTypography.cairo(fontWeight: FontWeight.bold),
-                  ),
-                  onPressed: () => _openMushafAtPage(plan.currentPage),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton(
+                child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.4)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: _openCreateDialog,
-                  child: Text('تعديل الخطة', style: AppTypography.cairo()),
+                  icon: const Icon(Icons.edit_rounded, size: 16),
+                  onPressed: () => _openCreateDialog(existing: plan),
+                  label: Text('تعديل الوتيرة',
+                      style: AppTypography.cairo(fontSize: 12.5)),
                 ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent.shade100,
+                  side: BorderSide(
+                      color: Colors.redAccent.withValues(alpha: 0.4)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                onPressed: _confirmDeletePlan,
+                label: Text('حذف', style: AppTypography.cairo(fontSize: 12.5)),
               ),
             ],
           ),
@@ -406,18 +491,23 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
           children: [
             Text(
               label,
-              style: AppTypography.cairo(fontSize: 11, color: Colors.white70),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.cairo(fontSize: 10.5, color: Colors.white70),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 4),
-            Text(
-              val,
-              style: AppTypography.cairo(
-                fontSize: 13.5,
-                fontWeight: FontWeight.bold,
-                color: AppColors.goldLight,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                val,
+                style: AppTypography.cairo(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.goldLight,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
             ),
           ],
         ),
@@ -427,9 +517,9 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
 
   Widget _buildStreaksAndHeatmapCard(bool isDark) {
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    final todayUtc = DateTime.utc(now.year, now.month, now.day);
     final days = List.generate(28, (i) {
-      final d = today.subtract(Duration(days: 27 - i));
+      final d = todayUtc.subtract(Duration(days: 27 - i));
       final iso =
           '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
       return (date: d, entry: _history[iso]);
@@ -448,12 +538,16 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'سلاسل الالتزام وآخر ٢٨ يوماً',
-                style: AppTypography.cairo(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? AppColors.goldLight : AppColors.primary,
+              Expanded(
+                child: Text(
+                  'سلاسل الالتزام وآخر ٢٨ يوماً',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.cairo(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.goldLight : AppColors.primary,
+                  ),
                 ),
               ),
               const Icon(Icons.local_fire_department_rounded,
@@ -547,7 +641,7 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
     IconData icon,
   ) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkSurface : AppColors.parchment,
         borderRadius: BorderRadius.circular(14),
@@ -555,23 +649,27 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
       ),
       child: Row(
         children: [
-          Icon(icon, color: AppColors.gold, size: 24),
-          const SizedBox(width: 10),
+          Icon(icon, color: AppColors.gold, size: 22),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: AppTypography.cairo(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     color: AppColors.textMuted,
                   ),
                 ),
                 Text(
                   value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: AppTypography.cairo(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.bold,
                     color: isDark ? AppColors.goldLight : AppColors.primary,
                   ),

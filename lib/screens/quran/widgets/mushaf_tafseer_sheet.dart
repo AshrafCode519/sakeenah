@@ -172,32 +172,43 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.menu_book_rounded, color: AppColors.gold, size: 22),
-                  const SizedBox(width: 8),
-                  Text(
-                    'التفسير والتدبر الشخصي',
-                    style: AppTypography.cairo(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? AppColors.goldLight : AppColors.primary,
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.menu_book_rounded, color: AppColors.gold, size: 22),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'التفسير والتدبر الشخصي',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.cairo(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.primary,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.gold.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
+                  ],
                 ),
-                child: Text(
-                  'سورة ${widget.surah.name} : آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}',
-                  style: AppTypography.cairo(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? AppColors.goldLight : AppColors.goldDark,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.gold.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'سورة ${widget.surah.name} : آية ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.cairo(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                    ),
                   ),
                 ),
               ),
@@ -357,11 +368,12 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                   icon: const Icon(Icons.copy_rounded, size: 18),
                   label: Text('نسخ التفسير', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
                   onPressed: () {
+                    final messenger = ScaffoldMessenger.of(context);
                     Clipboard.setData(ClipboardData(
                       text: '﴿ ${widget.ayah.text} ﴾\n[سورة ${widget.surah.name}: ${ArabicUtils.toArabicDigits(widget.ayah.numberInSurah)}]\n\nالتفسير:\n$displayTafseer',
                     ));
                     Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(
                         content: Text('تم نسخ الآية وتفسيرها للحافظة', style: AppTypography.cairo()),
                         backgroundColor: AppColors.primary,
