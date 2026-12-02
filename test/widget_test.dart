@@ -22,6 +22,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('Sakeenah App smoke test', (WidgetTester tester) async {
+    StorageService.resetForTests();
     SharedPreferences.setMockInitialValues({'auto_check_updates': false});
     await tester.pumpWidget(const SakeenahApp(initialIsDark: false));
     await tester.pumpAndSettle();
@@ -31,6 +32,7 @@ void main() {
 
   testWidgets('Sakeenah renders NavigationRail on wide desktop viewports',
       (WidgetTester tester) async {
+    StorageService.resetForTests();
     SharedPreferences.setMockInitialValues({'auto_check_updates': false});
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -184,6 +186,7 @@ void main() {
   group('StorageService, KhatmahPlan, Streaks & Backup', () {
     test('deduplicates pages, tracks Khatmah & streaks, and round-trips JSON backup',
         () async {
+      StorageService.resetForTests();
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
 
@@ -218,8 +221,12 @@ void main() {
       await storage.setSelectedReciter('ar.husary');
 
       final backupJson = storage.exportBackupJson();
+      StorageService.resetForTests();
       SharedPreferences.setMockInitialValues({});
       final freshStorage = await StorageService.getInstance();
+      expect(freshStorage.getBookmarks(), isEmpty);
+      expect(freshStorage.selectedReciter, 'banna.egypt_radio');
+
       final imported = await freshStorage.importBackupJson(backupJson);
       expect(imported, isTrue);
       expect(freshStorage.selectedReciter, 'ar.husary');
@@ -241,6 +248,7 @@ void main() {
 
     test('parses GitHub release JSON, picks platform asset, and caches result',
         () async {
+      StorageService.resetForTests();
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
 
@@ -303,6 +311,7 @@ void main() {
   group('QuranAudioService', () {
     test('defaults to Mahmoud Ali Al-Banna Egyptian Radio reciter and builds URLs',
         () async {
+      StorageService.resetForTests();
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
       expect(storage.selectedReciter, 'banna.egypt_radio');
@@ -328,6 +337,7 @@ void main() {
   group('SystemNotificationService', () {
     test('schedules periodic Athkar and deduplicates daily prayer notifications',
         () async {
+      StorageService.resetForTests();
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
       await storage.setSystemNotificationsEnabled(true);

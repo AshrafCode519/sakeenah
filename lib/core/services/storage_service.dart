@@ -16,6 +16,12 @@ class StorageService {
     return _instance!;
   }
 
+  /// Clears cached singleton state between isolated unit tests.
+  static void resetForTests() {
+    _instance = null;
+    _prefs = null;
+  }
+
   // --- Khatmah & Reading Bookmark ---
   int get bookmarkSurah => _prefs?.getInt('bookmark_surah') ?? 1;
   int get bookmarkAyah => _prefs?.getInt('bookmark_ayah') ?? 1;
