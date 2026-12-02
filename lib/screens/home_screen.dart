@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/services/audio_service.dart';
+import '../core/services/desktop_window_service.dart';
 import '../core/services/prayer_times_service.dart';
 import '../core/services/quran_15_lines_service.dart';
 import '../core/services/storage_service.dart';
@@ -60,6 +61,8 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _loadState();
     _checkUpdatesQuietly();
+    DesktopWindowService.navigationRefreshTick
+        .addListener(_onDesktopNavigationReturn);
     SystemNotificationService.instance.onInAppFallbackNotification =
         (title, body) {
       if (!mounted) return;
@@ -77,15 +80,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    DesktopWindowService.navigationRefreshTick
+        .removeListener(_onDesktopNavigationReturn);
     SystemNotificationService.instance.onInAppFallbackNotification = null;
     SystemNotificationService.instance.detach();
     super.dispose();
+  }
+
+  void _onDesktopNavigationReturn() {
+    if (!mounted) return;
+    _loadState();
+    _checkUpdatesQuietly();
   }
 
   Future<void> _checkUpdatesQuietly() async {
     final result = await UpdateService.checkForUpdates(force: false);
     if (!mounted) return;
     if (!result.hasUpdate || result.updateInfo == null) {
+      DesktopWindowService.availableUpdate.value = null;
       if (_availableUpdate != null) {
         setState(() => _availableUpdate = null);
       }
@@ -93,6 +105,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final shouldShow = await UpdateService.shouldAutoPrompt(result.updateInfo!);
     if (!mounted) return;
+    DesktopWindowService.availableUpdate.value =
+        shouldShow ? result.updateInfo : null;
     setState(() {
       _availableUpdate = shouldShow ? result.updateInfo : null;
     });
@@ -248,7 +262,8 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          appBar: _currentNavIndex == 0
+          appBar: (_currentNavIndex == 0 &&
+                  !DesktopWindowService.supportsCustomTitleBar)
               ? AppBar(
                   title: Row(
                     mainAxisSize: MainAxisSize.min,

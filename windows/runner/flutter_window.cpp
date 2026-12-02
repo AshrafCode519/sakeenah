@@ -77,6 +77,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetupNotificationChannel();
+  SetupWindowChannel();
   EnsureTrayIcon();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
@@ -149,6 +150,107 @@ void FlutterWindow::SetupNotificationChannel() {
           result->NotImplemented();
         }
       });
+}
+
+void FlutterWindow::SetupWindowChannel() {
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.sakeenah.sakeenah/window",
+          &flutter::StandardMethodCodec::GetInstance());
+
+  HWND initial_hwnd = GetHandle();
+  last_maximized_ = initial_hwnd != nullptr && ::IsZoomed(initial_hwnd) != FALSE;
+
+  window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        HWND hwnd = GetHandle();
+        if (call.method_name() == "startDragging") {
+          if (hwnd) {
+            ::ReleaseCapture();
+            ::SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "minimize") {
+          if (hwnd) {
+            ::ShowWindow(hwnd, SW_MINIMIZE);
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "toggleMaximize") {
+          bool maximized = false;
+          if (hwnd) {
+            const bool was_zoomed = ::IsZoomed(hwnd) != FALSE;
+            ::ShowWindow(hwnd, was_zoomed ? SW_RESTORE : SW_MAXIMIZE);
+            maximized = ::IsZoomed(hwnd) != FALSE;
+          }
+          result->Success(flutter::EncodableValue(maximized));
+        } else if (call.method_name() == "isMaximized") {
+          result->Success(flutter::EncodableValue(
+              hwnd != nullptr && ::IsZoomed(hwnd) != FALSE));
+        } else if (call.method_name() == "close") {
+          if (hwnd) {
+            ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "setDarkMode") {
+          if (hwnd) {
+            // Keep immersive dark border enabled to harmonize with emerald/dark chrome.
+            Win32Window::SetImmersiveDarkMode(hwnd, true);
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "showSystemMenu") {
+          if (hwnd) {
+            HMENU menu = ::GetSystemMenu(hwnd, FALSE);
+            if (menu) {
+              const bool zoomed = ::IsZoomed(hwnd) != FALSE;
+              ::EnableMenuItem(
+                  menu, SC_RESTORE,
+                  MF_BYCOMMAND | (zoomed ? MF_ENABLED : MF_GRAYED));
+              ::EnableMenuItem(
+                  menu, SC_MOVE,
+                  MF_BYCOMMAND | (zoomed ? MF_GRAYED : MF_ENABLED));
+              ::EnableMenuItem(
+                  menu, SC_SIZE,
+                  MF_BYCOMMAND | (zoomed ? MF_GRAYED : MF_ENABLED));
+              ::EnableMenuItem(menu, SC_MINIMIZE, MF_BYCOMMAND | MF_ENABLED);
+              ::EnableMenuItem(
+                  menu, SC_MAXIMIZE,
+                  MF_BYCOMMAND | (zoomed ? MF_GRAYED : MF_ENABLED));
+              ::EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | MF_ENABLED);
+              POINT pt{};
+              ::GetCursorPos(&pt);
+              const BOOL cmd = ::TrackPopupMenu(
+                  menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd,
+                  nullptr);
+              if (cmd > 0) {
+                ::PostMessageW(hwnd, WM_SYSCOMMAND, static_cast<WPARAM>(cmd), 0);
+              }
+            }
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else {
+          result->NotImplemented();
+        }
+      });
+}
+
+void FlutterWindow::NotifyWindowStateChanged(HWND hwnd) {
+  if (!window_channel_ || !flutter_controller_ || !hwnd) {
+    return;
+  }
+  const bool zoomed = ::IsZoomed(hwnd) != FALSE;
+  if (zoomed == last_maximized_) {
+    return;
+  }
+  last_maximized_ = zoomed;
+  flutter::EncodableMap args;
+  args[flutter::EncodableValue("isMaximized")] =
+      flutter::EncodableValue(zoomed);
+  window_channel_->InvokeMethod(
+      "onWindowStateChanged",
+      std::make_unique<flutter::EncodableValue>(std::move(args)));
 }
 
 void FlutterWindow::EnsureTrayIcon() {
@@ -252,6 +354,7 @@ void FlutterWindow::OnDestroy() {
     ::Shell_NotifyIconW(NIM_DELETE, &tray_nid_);
     tray_icon_added_ = false;
   }
+  window_channel_.reset();
   notification_channel_.reset();
 
   if (flutter_controller_) {
@@ -276,6 +379,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_SIZE:
+      if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED) {
+        NotifyWindowStateChanged(hwnd);
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

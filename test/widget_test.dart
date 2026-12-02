@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sakeenah/main.dart';
 import 'package:sakeenah/core/utils/arabic_numbers.dart';
 import 'package:sakeenah/core/services/audio_service.dart';
+import 'package:sakeenah/core/services/desktop_window_service.dart';
 import 'package:sakeenah/core/services/quran_15_lines_service.dart';
 import 'package:sakeenah/core/services/prayer_times_service.dart';
 import 'package:sakeenah/core/services/storage_service.dart';
@@ -17,6 +19,7 @@ import 'package:sakeenah/data/locations_data.dart';
 import 'package:sakeenah/models/app_update_info.dart';
 import 'package:sakeenah/models/khatmah_plan.dart';
 import 'package:sakeenah/models/quran_bookmark.dart';
+import 'package:sakeenah/screens/widgets/desktop_title_bar.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -256,14 +259,14 @@ void main() {
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({
-              'tag_name': 'v2.2.0',
-              'name': 'الإصدار 2.2.0',
+              'tag_name': 'v2.3.0',
+              'name': 'الإصدار 2.3.0',
               'body': '- إضافة نظام التحديثات التلقائي\n- تحسين المصحف',
-              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v2.2.0',
+              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v2.3.0',
               'published_at': '2026-12-02T10:00:00Z',
               'assets': [
                 {
-                  'name': 'sakeenah_2.2.0_amd64.deb',
+                  'name': 'sakeenah_2.3.0_amd64.deb',
                   'browser_download_url': 'https://example.com/sakeenah.deb',
                   'size': 25 * 1024 * 1024,
                 },
@@ -273,7 +276,7 @@ void main() {
                   'size': 24 * 1024 * 1024,
                 },
                 {
-                  'name': 'sakeenah-2.2.0-windows-setup.exe',
+                  'name': 'sakeenah-2.3.0-windows-setup.exe',
                   'browser_download_url': 'https://example.com/sakeenah.exe',
                   'size': 20 * 1024 * 1024,
                 },
@@ -298,12 +301,12 @@ void main() {
       final result =
           await UpdateService.checkForUpdates(force: true, client: mockClient);
       expect(result.status, UpdateCheckStatus.updateAvailable);
-      expect(result.updateInfo?.version, '2.2.0');
+      expect(result.updateInfo?.version, '2.3.0');
       expect(result.updateInfo?.assets.length, 5);
       expect(PlatformUpdater.pickBestAsset(result.updateInfo!.assets), isNotNull);
 
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isTrue);
-      await storage.setSkippedUpdateVersion('2.2.0');
+      await storage.setSkippedUpdateVersion('2.3.0');
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isFalse);
     });
   });
@@ -401,6 +404,54 @@ void main() {
       );
       expect(sent.length, 2);
       expect(sent.last['title'], contains('ذِكْر'));
+    });
+  });
+
+  group('DesktopTitleBar', () {
+    testWidgets('renders custom emerald title bar on Windows and controls window',
+        (WidgetTester tester) async {
+      StorageService.resetForTests();
+      SharedPreferences.setMockInitialValues({'auto_check_updates': false});
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+
+      const channel = MethodChannel('com.sakeenah.sakeenah/window');
+      final invokedMethods = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        invokedMethods.add(call.method);
+        if (call.method == 'isMaximized') return false;
+        if (call.method == 'toggleMaximize') return true;
+        return true;
+      });
+
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        DesktopWindowService.isMaximized.value = false;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(const SakeenahApp(initialIsDark: false));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DesktopTitleBar), findsOneWidget);
+      expect(find.text('سَكِينة'), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.byType(NavigationRail), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.horizontal_rule_rounded));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.crop_square_rounded));
+      await tester.pump();
+      expect(find.byIcon(Icons.filter_none_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pump();
+
+      expect(invokedMethods, containsAll(['minimize', 'toggleMaximize', 'close']));
     });
   });
 }

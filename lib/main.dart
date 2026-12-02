@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'core/theme/app_theme.dart';
-import 'core/services/storage_service.dart';
-import 'screens/home_screen.dart';
 import 'core/services/audio_service.dart';
+import 'core/services/desktop_window_service.dart';
 import 'core/services/quran_15_lines_service.dart';
+import 'core/services/storage_service.dart';
+import 'core/theme/app_theme.dart';
+import 'screens/home_screen.dart';
+import 'screens/khatmah/khatmah_screen.dart';
+import 'screens/settings/settings_screen.dart';
+import 'screens/widgets/desktop_title_bar.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -12,6 +16,8 @@ void main() async {
   final isDark = storage.isDarkMode;
   await QuranAudioService().init();
   Quran15LinesService.instance.init();
+  await DesktopWindowService.init();
+  await DesktopWindowService.setDarkMode(isDark);
 
   runApp(SakeenahApp(initialIsDark: isDark));
 }
@@ -26,7 +32,9 @@ class SakeenahApp extends StatefulWidget {
 }
 
 class _SakeenahAppState extends State<SakeenahApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late bool _isDark;
+  String? _activeDesktopRoute;
 
   @override
   void initState() {
@@ -38,12 +46,36 @@ class _SakeenahAppState extends State<SakeenahApp> {
     setState(() {
       _isDark = isDark;
     });
+    DesktopWindowService.setDarkMode(isDark);
+  }
+
+  Future<void> _toggleThemeFromBar() async {
+    final newDark = !_isDark;
+    final storage = await StorageService.getInstance();
+    await storage.setDarkMode(newDark);
+    if (!mounted) return;
+    _updateTheme(newDark);
+  }
+
+  Future<void> _pushFromTitleBar(String routeId, WidgetBuilder builder) async {
+    final nav = _navigatorKey.currentState;
+    if (nav == null || _activeDesktopRoute == routeId) return;
+    _activeDesktopRoute = routeId;
+    try {
+      await nav.push(MaterialPageRoute(builder: builder));
+    } finally {
+      if (_activeDesktopRoute == routeId) {
+        _activeDesktopRoute = null;
+      }
+      DesktopWindowService.notifyNavigationReturn();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'سَكينة - القرآن الكريم والأذكار',
+      navigatorKey: _navigatorKey,
+      title: 'سَكِينة - القرآن الكريم والأذكار',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
@@ -58,6 +90,48 @@ class _SakeenahAppState extends State<SakeenahApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, child) {
+        final inner = child ?? const SizedBox.shrink();
+        if (!DesktopWindowService.supportsCustomTitleBar) {
+          return inner;
+        }
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: DesktopTitleBar.barHeight),
+              child: inner,
+            ),
+            Positioned.fill(
+              child: Overlay(
+                initialEntries: [
+                  OverlayEntry(
+                    builder: (_) => Align(
+                      alignment: Alignment.topCenter,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: DesktopTitleBar(
+                          onToggleTheme: _toggleThemeFromBar,
+                          onOpenKhatmah: () => _pushFromTitleBar(
+                            'khatmah',
+                            (_) => const KhatmahScreen(),
+                          ),
+                          onOpenSettings: () => _pushFromTitleBar(
+                            'settings',
+                            (_) => SettingsScreen(
+                              onThemeChanged: _updateTheme,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
       home: Directionality(
         textDirection: TextDirection.rtl,
         child: HomeScreen(

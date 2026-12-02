@@ -90,6 +90,9 @@ class Win32Window {
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
 
+  // Enables immersive dark window border styling on Windows 10/11.
+  static void SetImmersiveDarkMode(HWND const window, bool enabled);
+
   bool quit_on_close_ = false;
 
   // window handle for top level window.

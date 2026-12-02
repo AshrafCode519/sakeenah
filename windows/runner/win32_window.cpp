@@ -1,7 +1,11 @@
 #include "win32_window.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <windowsx.h>
+
+#include <algorithm>
 
 #include "resource.h"
 
@@ -15,6 +19,14 @@ namespace {
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+
+constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+constexpr DWORD kDwmwcpRound = 2;
+constexpr UINT_PTR kChildHitTestSubclassId = 1;
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
@@ -35,6 +47,37 @@ using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 // scale factor
 int Scale(int source, double scale_factor) {
   return static_cast<int>(source * scale_factor);
+}
+
+LRESULT CALLBACK ChildHitTestSubclassProc(HWND child_hwnd,
+                                           UINT message,
+                                           WPARAM wparam,
+                                           LPARAM lparam,
+                                           UINT_PTR subclass_id,
+                                           DWORD_PTR /*ref_data*/) {
+  if (message == WM_NCDESTROY) {
+    ::RemoveWindowSubclass(child_hwnd, ChildHitTestSubclassProc, subclass_id);
+  } else if (message == WM_NCHITTEST) {
+    HWND parent = ::GetParent(child_hwnd);
+    if (parent && !::IsZoomed(parent)) {
+      RECT win_rect{};
+      if (::GetWindowRect(parent, &win_rect)) {
+        HMONITOR monitor =
+            ::MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST);
+        UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+        const int border = (std::max)(4, Scale(4, dpi / 96.0));
+        const LONG x = GET_X_LPARAM(lparam);
+        const LONG y = GET_Y_LPARAM(lparam);
+        if ((y >= win_rect.top && y < win_rect.top + border) ||
+            (x >= win_rect.left && x < win_rect.left + border) ||
+            (x >= win_rect.right - border && x < win_rect.right) ||
+            (y >= win_rect.bottom - border && y < win_rect.bottom)) {
+          return HTTRANSPARENT;
+        }
+      }
+    }
+  }
+  return ::DefSubclassProc(child_hwnd, message, wparam, lparam);
 }
 
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
@@ -145,6 +188,15 @@ bool Win32Window::Create(const std::wstring& title,
   }
 
   UpdateTheme(window);
+  SetImmersiveDarkMode(window, true);
+  MARGINS margins{0, 0, 1, 0};
+  ::DwmExtendFrameIntoClientArea(window, &margins);
+  DWORD corner_pref = kDwmwcpRound;
+  ::DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                          &corner_pref, sizeof(corner_pref));
+  ::SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                     SWP_FRAMECHANGED);
 
   return OnCreate();
 }
@@ -213,6 +265,70 @@ Win32Window::MessageHandler(HWND hwnd,
       }
       return 0;
 
+    case WM_NCCALCSIZE: {
+      if (wparam == TRUE && lparam != 0) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        const RECT original_rect = params->rgrc[0];
+        DefWindowProc(hwnd, message, wparam, lparam);
+        if (::IsZoomed(hwnd)) {
+          const LONG frame_inset = params->rgrc[0].left - original_rect.left;
+          params->rgrc[0].top =
+              original_rect.top + (frame_inset > 0 ? frame_inset : 0);
+        } else {
+          params->rgrc[0].top = original_rect.top;
+        }
+        return 0;
+      }
+      break;
+    }
+
+    case WM_GETMINMAXINFO: {
+      LRESULT result = DefWindowProc(hwnd, message, wparam, lparam);
+      auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+      if (mmi != nullptr) {
+        HMONITOR monitor =
+            ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+        const double scale = dpi / 96.0;
+        const LONG min_w = Scale(460, scale);
+        const LONG min_h = Scale(520, scale);
+        if (mmi->ptMinTrackSize.x < min_w) {
+          mmi->ptMinTrackSize.x = min_w;
+        }
+        if (mmi->ptMinTrackSize.y < min_h) {
+          mmi->ptMinTrackSize.y = min_h;
+        }
+      }
+      return result;
+    }
+
+    case WM_NCHITTEST: {
+      const LRESULT default_hit = DefWindowProc(hwnd, message, wparam, lparam);
+      if (!::IsZoomed(hwnd)) {
+        RECT win_rect{};
+        if (::GetWindowRect(hwnd, &win_rect)) {
+          HMONITOR monitor =
+              ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+          UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+          const double scale = dpi / 96.0;
+          const int top_border = (std::max)(4, Scale(4, scale));
+          const int corner = (std::max)(12, Scale(16, scale));
+          const LONG x = GET_X_LPARAM(lparam);
+          const LONG y = GET_Y_LPARAM(lparam);
+          if (y >= win_rect.top && y < win_rect.top + top_border) {
+            if (x < win_rect.left + corner) {
+              return HTTOPLEFT;
+            }
+            if (x >= win_rect.right - corner) {
+              return HTTOPRIGHT;
+            }
+            return HTTOP;
+          }
+        }
+      }
+      return default_hit;
+    }
+
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
@@ -241,6 +357,8 @@ Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
 void Win32Window::SetChildContent(HWND content) {
   child_content_ = content;
   SetParent(content, window_handle_);
+  ::SetWindowSubclass(content, ChildHitTestSubclassProc,
+                      kChildHitTestSubclassId, 0);
   RECT frame = GetClientArea();
 
   MoveWindow(content, frame.left, frame.top, frame.right - frame.left,
@@ -281,8 +399,18 @@ void Win32Window::UpdateTheme(HWND const window) {
                                &light_mode_size);
 
   if (result == ERROR_SUCCESS) {
-    BOOL enable_dark_mode = light_mode == 0;
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                          &enable_dark_mode, sizeof(enable_dark_mode));
+    SetImmersiveDarkMode(window, light_mode == 0);
+  }
+}
+
+void Win32Window::SetImmersiveDarkMode(HWND const window, bool enabled) {
+  if (!window) {
+    return;
+  }
+  BOOL value = enabled ? TRUE : FALSE;
+  if (FAILED(::DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                     &value, sizeof(value)))) {
+    ::DwmSetWindowAttribute(window, kDwmwaUseImmersiveDarkModeBefore20H1,
+                            &value, sizeof(value));
   }
 }

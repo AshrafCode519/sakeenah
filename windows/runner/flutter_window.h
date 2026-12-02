@@ -30,6 +30,8 @@ class FlutterWindow : public Win32Window {
 
  private:
   void SetupNotificationChannel();
+  void SetupWindowChannel();
+  void NotifyWindowStateChanged(HWND hwnd);
   void EnsureTrayIcon();
   void RestoreFromTray();
   void ShowTrayContextMenu();
@@ -47,11 +49,14 @@ class FlutterWindow : public Win32Window {
   // Native Windows notification & system tray integration.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       notification_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      window_channel_;
   NOTIFYICONDATAW tray_nid_{};
   bool tray_icon_added_ = false;
   bool minimize_to_tray_ = true;
   bool force_close_ = false;
   bool minimized_hint_shown_ = false;
+  bool last_maximized_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
