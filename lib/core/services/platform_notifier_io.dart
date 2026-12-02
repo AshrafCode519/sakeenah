@@ -92,7 +92,7 @@ class PlatformNotifier {
     try {
       final ok = await _channel.invokeMethod<bool>('updateTrayStatus', {
         'tooltip': tooltip,
-        if (nextPrayerLine != null) 'nextPrayerLine': nextPrayerLine,
+        'nextPrayerLine': ?nextPrayerLine,
       });
       return ok ?? false;
     } catch (_) {

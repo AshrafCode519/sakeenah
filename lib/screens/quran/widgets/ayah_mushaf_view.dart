@@ -636,6 +636,12 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             seg.text.trim().startsWith(fullWords.first);
 
         final recognizer = _createRecognizer(() => _triggerAyahSelect(seg));
+        final maskStyle = AppTypography.cairo(
+          fontSize: verseFontSize * 0.72,
+          color: isDark ? Colors.white30 : Colors.black26,
+          letterSpacing: 0.4,
+        ).copyWith(backgroundColor: bgColor);
+
         if (widget.hifzFirstWordHint && isStartOfAyah) {
           _renderedHintGlobals.add(seg.globalAyahNumber);
           spans.add(
@@ -656,12 +662,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             spans.add(
               TextSpan(
                 text: '$dots ',
-                style: AppTypography.cairo(
-                  fontSize: verseFontSize * 0.72,
-                  color: (isDark ? Colors.white30 : Colors.black26),
-                  backgroundColor: bgColor,
-                  letterSpacing: 0.4,
-                ),
+                style: maskStyle,
                 recognizer: recognizer,
               ),
             );
@@ -671,12 +672,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
           spans.add(
             TextSpan(
               text: '$dots ',
-              style: AppTypography.cairo(
-                fontSize: verseFontSize * 0.72,
-                color: (isDark ? Colors.white30 : Colors.black26),
-                backgroundColor: bgColor,
-                letterSpacing: 0.4,
-              ),
+              style: maskStyle,
               recognizer: recognizer,
             ),
           );
