@@ -594,6 +594,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              _buildEgyptianRadioCard(context, isDark),
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 padding: const EdgeInsets.all(18),
@@ -675,6 +676,116 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildEgyptianRadioCard(BuildContext context, bool isDark) {
+    final audio = QuranAudioService();
+    final surah = QuranData.allSurahs.firstWhere(
+      (s) => s.number == _bookmarkSurah,
+      orElse: () => QuranData.allSurahs.first,
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: audio.isLiveRadioPlaying,
+      builder: (context, isLive, _) {
+        return Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: isDark
+                ? const LinearGradient(
+                    colors: [Color(0xFF153227), Color(0xFF0B1C16)],
+                  )
+                : const LinearGradient(
+                    colors: [Color(0xFFF3FAF6), Color(0xFFE6F4EC)],
+                  ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: AppColors.primary.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isLive ? Icons.podcasts_rounded : Icons.radio_rounded,
+                  color: isLive ? AppColors.success : AppColors.primary,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'الإذاعة المصرية • الشيخ محمود علي البنا',
+                      style: AppTypography.cairo(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? AppColors.goldLight : AppColors.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'تلاوات المصحف المجود الكاملة والبث المباشر من القاهرة',
+                      style: AppTypography.cairo(
+                        fontSize: 11.5,
+                        color: isDark ? Colors.white70 : AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Wrap(
+                spacing: 6,
+                children: [
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
+                      side: BorderSide(color: AppColors.gold.withValues(alpha: 0.45)),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () => audio.playSurahEgyptianRadio(
+                      surahNumber: surah.number,
+                      surahName: surah.name,
+                    ),
+                    child: Text(
+                      'المجوّد',
+                      style: AppTypography.cairo(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isLive ? AppColors.error : AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: audio.toggleLiveEgyptianQuranRadio,
+                    child: Text(
+                      isLive ? 'إيقاف البث' : 'إذاعة القاهرة',
+                      style: AppTypography.cairo(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

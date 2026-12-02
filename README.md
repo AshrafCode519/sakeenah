@@ -26,13 +26,13 @@
 يمكنك تحميل النسخ الجاهزة مباشرة من صفحة [**Releases**](https://github.com/AshrafCode519/sakeenah/releases) أو من أحدث عملية بناء في [**GitHub Actions**](https://github.com/AshrafCode519/sakeenah/actions).
 
 ### 1. تثبيت نسخة ويندوز (`Setup.exe` أو النسخة المحمولة `.zip`):
-- حمّل ملف **`sakeenah-2.0.0-windows-setup.exe`** وشغّله للتثبيت المباشر مع اختصار سطح المكتب وخيار التشغيل التلقائي لإشعارات الأذكار والصلوات، والعمل من شريط النظام (`Tray`)، والتحديث التلقائي الصامت.
+- حمّل ملف **`sakeenah-2.1.0-windows-setup.exe`** وشغّله للتثبيت المباشر مع اختصار سطح المكتب وخيار التشغيل التلقائي لإشعارات الأذكار والصلوات، والعمل من شريط النظام (`Tray`)، والتحديث التلقائي الصامت.
 - أو حمّل النسخة المحمولة **`sakeenah-windows-x64.zip`** وفك الضغط وشغّل `sakeenah.exe`.
 
 ### 2. تثبيت حزمة دبيان / أوبونتو (`.deb`):
 مناسب لتوزيعات **Ubuntu**, **Debian**, **Linux Mint**, **Pop!_OS**:
 ```bash
-sudo dpkg -i sakeenah_2.0.0_amd64.deb
+sudo dpkg -i sakeenah_2.1.0_amd64.deb
 # في حال نقص أي مكتبات:
 sudo apt-get install -f
 ```

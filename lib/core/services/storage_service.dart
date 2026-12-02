@@ -120,7 +120,8 @@ class StorageService {
   }
 
   // --- Audio Reciter ---
-  String get selectedReciter => _prefs?.getString('selected_reciter') ?? 'ar.alafasy';
+  String get selectedReciter =>
+      _prefs?.getString('selected_reciter') ?? 'banna.egypt_radio';
 
   Future<void> setSelectedReciter(String reciter) async {
     await _prefs?.setString('selected_reciter', reciter);

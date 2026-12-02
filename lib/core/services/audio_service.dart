@@ -10,12 +10,19 @@ class QuranAudioService {
 
   QuranAudioService._internal();
 
+  static const String defaultReciterId = 'banna.egypt_radio';
+  static const String egyptianQuranRadioLiveUrl =
+      'https://stream.radiojar.com/8s5u5tpdtwzuv';
+
   AudioPlayer? _player;
   AudioPlayer? _alertPlayer;
 
   final ValueNotifier<bool> isPlaying = ValueNotifier<bool>(false);
   final ValueNotifier<bool> isPaused = ValueNotifier<bool>(false);
   final ValueNotifier<int?> currentAyahPlaying = ValueNotifier<int?>(null);
+  final ValueNotifier<int?> currentSurahPlaying = ValueNotifier<int?>(null);
+  final ValueNotifier<String?> activeStreamTitle = ValueNotifier<String?>(null);
+  final ValueNotifier<bool> isLiveRadioPlaying = ValueNotifier<bool>(false);
   final ValueNotifier<bool> isContinuousMode = ValueNotifier<bool>(true);
   final ValueNotifier<int> ayahRepeatTarget = ValueNotifier<int>(1);
   final ValueNotifier<int> currentAyahRepeatIndex = ValueNotifier<int>(1);
@@ -23,10 +30,11 @@ class QuranAudioService {
   final ValueNotifier<int?> rangeEndAyah = ValueNotifier<int?>(null);
   final ValueNotifier<double> playbackSpeed = ValueNotifier<double>(1.0);
 
-  String selectedReciter = 'ar.alafasy';
+  String selectedReciter = defaultReciterId;
   bool _manualStop = false;
 
   static const Map<String, String> availableReciters = {
+    'banna.egypt_radio': 'الشيخ محمود علي البنا (الإذاعة المصرية)',
     'ar.alafasy': 'مشاري بن راشد العفاسي',
     'ar.abdulbasitmurattal': 'عبد الباسط عبد الصمد (مرتل)',
     'ar.husary': 'محمود خليل الحصري',
@@ -56,6 +64,8 @@ class QuranAudioService {
     final saved = storage.selectedReciter;
     if (availableReciters.containsKey(saved)) {
       selectedReciter = saved;
+    } else {
+      selectedReciter = defaultReciterId;
     }
   }
 
@@ -70,7 +80,7 @@ class QuranAudioService {
     final clamped = speed.clamp(0.5, 2.0);
     playbackSpeed.value = clamped;
     try {
-      if (_player != null) {
+      if (_player != null && !isLiveRadioPlaying.value) {
         await _player!.setPlaybackRate(clamped);
       }
     } catch (_) {}
@@ -90,14 +100,81 @@ class QuranAudioService {
   }
 
   String buildAyahUrl(int globalAyahNumber) {
+    if (selectedReciter == 'banna.egypt_radio') {
+      final ref = Quran15LinesService.getSurahAndAyahFromGlobal(globalAyahNumber);
+      final s = ref.surahNumber.toString().padLeft(3, '0');
+      final a = ref.ayahNumberInSurah.toString().padLeft(3, '0');
+      return 'https://everyayah.com/data/mahmoud_ali_al_banna_32kbps/$s$a.mp3';
+    }
     return 'https://cdn.islamic.network/quran/audio/128/$selectedReciter/$globalAyahNumber.mp3';
   }
 
+  /// Official Egyptian Radio Mujawwad recording of Sheikh Mahmoud Ali Al-Banna (114 surahs).
+  String buildSurahEgyptianRadioUrl(int surahNumber) {
+    final s = surahNumber.clamp(1, 114).toString().padLeft(3, '0');
+    return 'https://cdn.mp3quran.net/audio/mahmoud-banna/r2/$s.mp3';
+  }
+
   String get currentPlayingLabel {
+    if (activeStreamTitle.value != null) {
+      return activeStreamTitle.value!;
+    }
     final g = currentAyahPlaying.value;
     if (g == null) return '';
     final ref = Quran15LinesService.getSurahAndAyahFromGlobal(g);
     return 'سورة ${ref.surahNumber} • آية ${ref.ayahNumberInSurah}';
+  }
+
+  Future<void> playSurahEgyptianRadio({
+    required int surahNumber,
+    required String surahName,
+  }) async {
+    try {
+      final player = _ensurePlayer();
+      _manualStop = true;
+      await player.stop();
+      _manualStop = false;
+
+      currentAyahPlaying.value = null;
+      clearRangeLoop();
+      isLiveRadioPlaying.value = false;
+      currentSurahPlaying.value = surahNumber;
+      activeStreamTitle.value =
+          'سورة $surahName • الشيخ محمود علي البنا (المصحف المجود - الإذاعة المصرية)';
+      isPaused.value = false;
+
+      await player.setPlaybackRate(playbackSpeed.value);
+      await player.play(UrlSource(buildSurahEgyptianRadioUrl(surahNumber)));
+    } catch (e) {
+      debugPrint('Surah Egyptian Radio playback error: $e');
+      await stop();
+    }
+  }
+
+  Future<void> toggleLiveEgyptianQuranRadio() async {
+    if (isLiveRadioPlaying.value) {
+      await stop();
+      return;
+    }
+    try {
+      final player = _ensurePlayer();
+      _manualStop = true;
+      await player.stop();
+      _manualStop = false;
+
+      currentAyahPlaying.value = null;
+      currentSurahPlaying.value = null;
+      clearRangeLoop();
+      isLiveRadioPlaying.value = true;
+      activeStreamTitle.value = 'إذاعة القرآن الكريم من القاهرة • بث مباشر';
+      isPaused.value = false;
+
+      await player.setPlaybackRate(1.0);
+      await player.play(UrlSource(egyptianQuranRadioLiveUrl));
+    } catch (e) {
+      debugPrint('Cairo Quran Radio stream error: $e');
+      await stop();
+    }
   }
 
   Future<void> startRangeLoop({
@@ -129,6 +206,10 @@ class QuranAudioService {
       _manualStop = true;
       await player.stop();
       _manualStop = false;
+
+      currentSurahPlaying.value = null;
+      activeStreamTitle.value = null;
+      isLiveRadioPlaying.value = false;
 
       if (continuous != null) {
         isContinuousMode.value = continuous;
@@ -170,6 +251,15 @@ class QuranAudioService {
 
   Future<void> _handleAyahCompleted() async {
     if (_manualStop) return;
+    if (activeStreamTitle.value != null) {
+      currentSurahPlaying.value = null;
+      activeStreamTitle.value = null;
+      isLiveRadioPlaying.value = false;
+      isPlaying.value = false;
+      isPaused.value = false;
+      return;
+    }
+
     final active = currentAyahPlaying.value;
     if (active == null) {
       isPlaying.value = false;
@@ -177,7 +267,6 @@ class QuranAudioService {
       return;
     }
 
-    // Check per-ayah repetition first (for Hifz)
     if (currentAyahRepeatIndex.value < ayahRepeatTarget.value) {
       currentAyahRepeatIndex.value++;
       await _replayCurrent();
@@ -269,6 +358,9 @@ class QuranAudioService {
     await _player?.stop();
     _manualStop = false;
     currentAyahPlaying.value = null;
+    currentSurahPlaying.value = null;
+    activeStreamTitle.value = null;
+    isLiveRadioPlaying.value = false;
     isPlaying.value = false;
     isPaused.value = false;
   }

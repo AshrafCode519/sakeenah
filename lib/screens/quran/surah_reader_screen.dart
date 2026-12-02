@@ -598,6 +598,33 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
               ),
             ),
             actions: [
+              ValueListenableBuilder<int?>(
+                valueListenable: _audioService.currentSurahPlaying,
+                builder: (_, playingSurah, _) {
+                  final active = playingSurah == currentSurah.number;
+                  return IconButton(
+                    icon: Icon(
+                      active
+                          ? Icons.stop_circle_rounded
+                          : Icons.radio_rounded,
+                      color: active ? Colors.amber : null,
+                    ),
+                    tooltip: active
+                        ? 'إيقاف تلاوة السورة (الإذاعة المصرية)'
+                        : 'استماع السورة كاملة • محمود علي البنا (المجود - الإذاعة المصرية)',
+                    onPressed: () {
+                      if (active) {
+                        _audioService.stop();
+                      } else {
+                        _audioService.playSurahEgyptianRadio(
+                          surahNumber: currentSurah.number,
+                          surahName: currentSurah.name,
+                        );
+                      }
+                    },
+                  );
+                },
+              ),
               IconButton(
                 icon: const Icon(Icons.repeat_rounded),
                 tooltip: 'الحفظ والتكرار وتحميل التلاوة',
