@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/dhikr_model.dart';
 import '../../core/utils/arabic_numbers.dart';
@@ -86,7 +86,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
         SnackBar(
           content: Text(
             'هنيئاً لك! أتممت ${widget.title} وكتب الله لك الأجر والحفظ.',
-            style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+            style: AppTypography.cairo(fontWeight: FontWeight.bold),
           ),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
@@ -111,7 +111,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title, style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+        title: Text(widget.title, style: AppTypography.cairo(fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
@@ -134,7 +134,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
               children: [
                 Text(
                   'أنجزت ${ArabicUtils.toArabicDigits(completedCount)} من ${ArabicUtils.toArabicDigits(_list.length)} أذكار',
-                  style: GoogleFonts.cairo(
+                  style: AppTypography.cairo(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
                     color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -228,7 +228,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                     ),
                     child: Text(
                       'الذكر ${ArabicUtils.toArabicDigits(index + 1)} من ${ArabicUtils.toArabicDigits(_list.length)}',
-                      style: GoogleFonts.cairo(
+                      style: AppTypography.cairo(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                         color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -245,7 +245,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                     ),
                     child: Text(
                       repeatLabel,
-                      style: GoogleFonts.cairo(
+                      style: AppTypography.cairo(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         color: isDark ? AppColors.goldLight : AppColors.goldDark,
@@ -265,7 +265,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                         SnackBar(
                           content: Text(
                             'تم نسخ الذكر المبارك إلى الحافظة',
-                            style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+                            style: AppTypography.cairo(fontWeight: FontWeight.bold),
                           ),
                           backgroundColor: AppColors.primary,
                           duration: const Duration(seconds: 2),
@@ -304,7 +304,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                     dhikr.text,
                     textAlign: TextAlign.justify,
                     textDirection: TextDirection.rtl,
-                    style: GoogleFonts.amiri(
+                    style: AppTypography.amiri(
                       fontSize: 19,
                       fontWeight: FontWeight.bold,
                       color: isDark ? Colors.white : AppColors.textDark,
@@ -327,7 +327,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                           Expanded(
                             child: Text(
                               dhikr.benefit,
-                              style: GoogleFonts.cairo(
+                              style: AppTypography.cairo(
                                 fontSize: 12,
                                 color: isDark ? AppColors.goldLight : AppColors.goldDark,
                                 height: 1.5,
@@ -342,7 +342,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                     const SizedBox(height: 6),
                     Text(
                       'المصدر: ${dhikr.source}',
-                      style: GoogleFonts.cairo(fontSize: 11, color: AppColors.textMuted),
+                      style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),
                     ),
                   ],
                 ],
@@ -384,7 +384,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                     isDone
                         ? 'اكتمل الذكر بفضل الله'
                         : 'انقر للعد: ${ArabicUtils.toArabicDigits(dhikr.currentCount)} / ${ArabicUtils.toArabicDigits(dhikr.targetCount)}',
-                    style: GoogleFonts.cairo(
+                    style: AppTypography.cairo(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
                       color: isDone ? AppColors.success : AppColors.goldLight,

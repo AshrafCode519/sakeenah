@@ -21,7 +21,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('Sakeenah App smoke test', (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'auto_check_updates': false});
     await tester.pumpWidget(const SakeenahApp(initialIsDark: false));
     await tester.pumpAndSettle();
     expect(find.text('سَكِينة'), findsOneWidget);
@@ -30,7 +30,7 @@ void main() {
 
   testWidgets('Sakeenah renders NavigationRail on wide desktop viewports',
       (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'auto_check_updates': false});
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {

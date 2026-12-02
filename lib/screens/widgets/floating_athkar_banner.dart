@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/athkar_data.dart';
 
@@ -66,7 +66,7 @@ class _FloatingAthkarBannerState extends State<FloatingAthkarBanner> {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('تم نسخ الذكر إلى الحافظة', style: GoogleFonts.cairo()),
+        content: Text('تم نسخ الذكر إلى الحافظة', style: AppTypography.cairo()),
         duration: const Duration(seconds: 2),
         backgroundColor: AppColors.primary,
         behavior: SnackBarBehavior.floating,
@@ -125,7 +125,7 @@ class _FloatingAthkarBannerState extends State<FloatingAthkarBanner> {
                   dhikrText,
                   key: ValueKey<int>(_currentIndex),
                   textAlign: TextAlign.right,
-                  style: GoogleFonts.amiri(
+                  style: AppTypography.amiri(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: isDark ? AppColors.goldLight : AppColors.primaryDark,

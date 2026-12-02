@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/islamic_patterns.dart';
 import '../../data/athkar_data.dart';
@@ -113,23 +113,23 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('ذكر مخصص', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+        title: Text('ذكر مخصص', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
         content: TextField(
           controller: controller,
           decoration: InputDecoration(
             hintText: 'اكتب الذكر هنا...',
-            hintStyle: GoogleFonts.cairo(),
+            hintStyle: AppTypography.cairo(),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
         actions: [
           TextButton(
-            child: Text('إلغاء', style: GoogleFonts.cairo()),
+            child: Text('إلغاء', style: AppTypography.cairo()),
             onPressed: () => Navigator.pop(context),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            child: Text('تأكيد', style: GoogleFonts.cairo(color: Colors.white)),
+            child: Text('تأكيد', style: AppTypography.cairo(color: Colors.white)),
             onPressed: () => Navigator.pop(context, controller.text.trim()),
           ),
         ],
@@ -152,7 +152,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('السبحة الرقمية الذكية', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+        title: Text('السبحة الرقمية الذكية', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
         actions: [
           IconButton(
             icon: Icon(_vibrationEnabled ? Icons.vibration_rounded : Icons.smartphone_rounded),
@@ -208,7 +208,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                     Expanded(
                       child: Text(
                         _selectedDhikr,
-                        style: GoogleFonts.amiri(
+                        style: AppTypography.amiri(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                           color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -233,7 +233,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                         ...AthkarData.tasbihPresets.map(
                           (preset) => PopupMenuItem(
                             value: preset,
-                            child: Text(preset, style: GoogleFonts.amiri(fontSize: 16)),
+                            child: Text(preset, style: AppTypography.amiri(fontSize: 16)),
                           ),
                         ),
                         const PopupMenuDivider(),
@@ -243,7 +243,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                             children: [
                               const Icon(Icons.edit_note_rounded, color: AppColors.primary),
                               const SizedBox(width: 8),
-                              Text('كتابة ذكر مخصص...', style: GoogleFonts.cairo()),
+                              Text('كتابة ذكر مخصص...', style: AppTypography.cairo()),
                             ],
                           ),
                         ),
@@ -309,7 +309,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                           children: [
                             Text(
                               ArabicUtils.toArabicDigits(_counter),
-                              style: GoogleFonts.cairo(
+                              style: AppTypography.cairo(
                                 fontSize: 62,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.goldLight,
@@ -319,7 +319,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                             if (_target > 0)
                               Text(
                                 'الهدف: ${ArabicUtils.toArabicDigits(_target)}',
-                                style: GoogleFonts.cairo(
+                                style: AppTypography.cairo(
                                   fontSize: 14,
                                   color: Colors.white70,
                                 ),
@@ -333,7 +333,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                               ),
                               child: Text(
                                 'انقر للتسبيح',
-                                style: GoogleFonts.cairo(
+                                style: AppTypography.cairo(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: Colors.white,
@@ -388,7 +388,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
     return ChoiceChip(
       label: Text(
         label,
-        style: GoogleFonts.cairo(
+        style: AppTypography.cairo(
           fontSize: 12,
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
           color: isSelected
@@ -414,7 +414,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
       children: [
         Text(
           value,
-          style: GoogleFonts.cairo(
+          style: AppTypography.cairo(
             fontSize: 18,
             fontWeight: FontWeight.bold,
             color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -423,7 +423,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
         const SizedBox(height: 2),
         Text(
           label,
-          style: GoogleFonts.cairo(
+          style: AppTypography.cairo(
             fontSize: 11,
             color: AppColors.textMuted,
           ),

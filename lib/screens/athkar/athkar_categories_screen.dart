@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../data/athkar_data.dart';
@@ -58,7 +58,7 @@ class AthkarCategoriesScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('أذكار المسلم', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+        title: Text('أذكار المسلم', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
       ),
       body: ListView.separated(
         padding: const EdgeInsets.all(18),
@@ -116,7 +116,7 @@ class AthkarCategoriesScreen extends StatelessWidget {
                             children: [
                               Text(
                                 cat['title'] as String,
-                                style: GoogleFonts.cairo(
+                                style: AppTypography.cairo(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
                                   color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -132,7 +132,7 @@ class AthkarCategoriesScreen extends StatelessWidget {
                                 ),
                                 child: Text(
                                   '${ArabicUtils.toArabicDigits((cat['list'] as List).length)} ذِكراً',
-                                  style: GoogleFonts.cairo(
+                                  style: AppTypography.cairo(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
                                     color: isDark ? AppColors.goldLight : AppColors.goldDark,
@@ -144,7 +144,7 @@ class AthkarCategoriesScreen extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             cat['subtitle'] as String,
-                            style: GoogleFonts.cairo(
+                            style: AppTypography.cairo(
                               fontSize: 12,
                               color: isDark ? Colors.white70 : AppColors.textMuted,
                               height: 1.4,

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../core/theme/app_typography.dart';
 import 'package:intl/intl.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/update_service.dart';
@@ -114,7 +114,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         SnackBar(
           content: Text(
             'تم نسخ رابط التحديث، يمكنك فتحه في المتصفح',
-            style: GoogleFonts.cairo(),
+            style: AppTypography.cairo(),
           ),
           backgroundColor: AppColors.primary,
           behavior: SnackBarBehavior.floating,
@@ -184,7 +184,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                   Text(
                     'يتوفر تحديث جديد لتطبيق سَكِينة',
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.cairo(
+                    style: AppTypography.cairo(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
                       color: AppColors.goldLight,
@@ -200,7 +200,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     ),
                     child: Text(
                       'الإصدار ${ArabicUtils.toArabicDigits(UpdateService.currentVersion)}  ←  ${ArabicUtils.toArabicDigits(info.version)}',
-                      style: GoogleFonts.cairo(
+                      style: AppTypography.cairo(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
@@ -222,7 +222,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       Expanded(
                         child: Text(
                           info.releaseName,
-                          style: GoogleFonts.cairo(
+                          style: AppTypography.cairo(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
                             color: isDark ? AppColors.goldLight : AppColors.primary,
@@ -234,14 +234,14 @@ class _UpdateDialogState extends State<UpdateDialog> {
                       if (info.publishedAt != null)
                         Text(
                           DateFormat('yyyy/MM/dd', 'en').format(info.publishedAt!.toLocal()),
-                          style: GoogleFonts.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                          style: AppTypography.cairo(fontSize: 11.5, color: AppColors.textMuted),
                         ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Text(
                     'ما الجديد في هذا الإصدار:',
-                    style: GoogleFonts.cairo(
+                    style: AppTypography.cairo(
                       fontSize: 12.5,
                       fontWeight: FontWeight.bold,
                       color: AppColors.goldDark,
@@ -261,7 +261,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                         info.changelog.isNotEmpty
                             ? info.changelog
                             : 'تحسينات عامة في الأداء وإصلاحات لثبات التطبيق.',
-                        style: GoogleFonts.cairo(
+                        style: AppTypography.cairo(
                           fontSize: 12.5,
                           color: isDark ? Colors.white70 : AppColors.textDark,
                           height: 1.6,
@@ -278,7 +278,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                         Expanded(
                           child: Text(
                             'الحزمة (${UpdateService.platformName}): ${asset.name}${asset.formattedSize.isNotEmpty ? ' • ${asset.formattedSize}' : ''}',
-                            style: GoogleFonts.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                            style: AppTypography.cairo(fontSize: 11.5, color: AppColors.textMuted),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -307,12 +307,12 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           _totalBytes > 0
                               ? 'جاري التنزيل: ${_formatBytes(_receivedBytes)} / ${_formatBytes(_totalBytes)}'
                               : 'جاري التنزيل: ${_formatBytes(_receivedBytes)}',
-                          style: GoogleFonts.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                          style: AppTypography.cairo(fontSize: 11.5, color: AppColors.textMuted),
                         ),
                         if (progress != null)
                           Text(
                             '${ArabicUtils.toArabicDigits((progress * 100).round())}%',
-                            style: GoogleFonts.cairo(
+                            style: AppTypography.cairo(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: AppColors.primaryAccent,
@@ -326,7 +326,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     const SizedBox(height: 12),
                     Text(
                       _downloadError!,
-                      style: GoogleFonts.cairo(fontSize: 12, color: AppColors.error),
+                      style: AppTypography.cairo(fontSize: 12, color: AppColors.error),
                     ),
                   ],
 
@@ -344,7 +344,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                         children: [
                           Text(
                             'تم تنزيل التحديث بنجاح:',
-                            style: GoogleFonts.cairo(
+                            style: AppTypography.cairo(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                               color: AppColors.success,
@@ -353,7 +353,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           const SizedBox(height: 2),
                           Text(
                             _downloadedPath!,
-                            style: GoogleFonts.cairo(fontSize: 11, color: AppColors.textMuted),
+                            style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -361,7 +361,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                             const SizedBox(height: 6),
                             Text(
                               'SHA-256: ${_downloadedSha256!.substring(0, 16)}...${_downloadedSha256!.substring(_downloadedSha256!.length - 8)}',
-                              style: GoogleFonts.cairo(
+                              style: AppTypography.cairo(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.primaryDark,
@@ -387,7 +387,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                             icon: const Icon(Icons.auto_mode_rounded, size: 18),
                             label: Text(
                               'تثبيت تلقائي فوري وإعادة التشغيل',
-                              style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+                              style: AppTypography.cairo(fontWeight: FontWeight.bold),
                             ),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.primary,
@@ -404,7 +404,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               child: OutlinedButton.icon(
                                 onPressed: () => UpdateService.openContainingFolder(_downloadedPath!),
                                 icon: const Icon(Icons.folder_open_rounded, size: 18),
-                                label: Text('فتح المجلد', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                                label: Text('فتح المجلد', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
                                   side: BorderSide(color: isDark ? AppColors.goldLight : AppColors.primary),
@@ -417,7 +417,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               child: ElevatedButton.icon(
                                 onPressed: () => UpdateService.openDownloadedFile(_downloadedPath!),
                                 icon: const Icon(Icons.install_desktop_rounded, size: 18),
-                                label: Text('تشغيل المثبّت', style: GoogleFonts.cairo(fontWeight: FontWeight.bold)),
+                                label: Text('تشغيل المثبّت', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.gold,
                                   foregroundColor: AppColors.primaryDark,
@@ -447,7 +447,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                                 : (asset != null && UpdateService.supportsDirectDownload)
                                     ? 'تحميل التحديث الآن'
                                     : 'فتح صفحة التحميل',
-                            style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+                            style: AppTypography.cairo(fontWeight: FontWeight.bold),
                           ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
@@ -461,7 +461,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           OutlinedButton.icon(
                             onPressed: () => _openUrlWithFallback(info.htmlUrl),
                             icon: const Icon(Icons.open_in_browser_rounded, size: 18),
-                            label: Text('فتح صفحة GitHub', style: GoogleFonts.cairo()),
+                            label: Text('فتح صفحة GitHub', style: AppTypography.cairo()),
                             style: OutlinedButton.styleFrom(
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
@@ -475,7 +475,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               onPressed: _isDownloading ? null : _skipThisVersion,
                               child: Text(
                                 'تخطي هذا الإصدار',
-                                style: GoogleFonts.cairo(fontSize: 12, color: AppColors.textMuted),
+                                style: AppTypography.cairo(fontSize: 12, color: AppColors.textMuted),
                               ),
                             ),
                             TextButton(
@@ -488,7 +488,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               },
                               child: Text(
                                 _isDownloading ? 'إلغاء التحميل' : 'لاحقاً',
-                                style: GoogleFonts.cairo(
+                                style: AppTypography.cairo(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.bold,
                                   color: isDark ? AppColors.goldLight : AppColors.primary,
