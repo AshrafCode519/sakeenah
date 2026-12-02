@@ -146,42 +146,45 @@ void main() {
       final storage = await StorageService.getInstance();
 
       final mockClient = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'tag_name': 'v1.2.0',
-            'name': 'الإصدار 1.2.0',
-            'body': '- إضافة نظام التحديثات التلقائي\n- تحسين المصحف',
-            'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v1.2.0',
-            'published_at': '2026-12-01T10:00:00Z',
-            'assets': [
-              {
-                'name': 'sakeenah_1.2.0_amd64.deb',
-                'browser_download_url': 'https://example.com/sakeenah.deb',
-                'size': 25 * 1024 * 1024,
-              },
-              {
-                'name': 'sakeenah-linux-x64.tar.gz',
-                'browser_download_url': 'https://example.com/sakeenah.tar.gz',
-                'size': 24 * 1024 * 1024,
-              },
-              {
-                'name': 'sakeenah-windows-setup.exe',
-                'browser_download_url': 'https://example.com/sakeenah.exe',
-                'size': 20 * 1024 * 1024,
-              },
-              {
-                'name': 'sakeenah-macos.dmg',
-                'browser_download_url': 'https://example.com/sakeenah.dmg',
-                'size': 22 * 1024 * 1024,
-              },
-              {
-                'name': 'sakeenah-android.apk',
-                'browser_download_url': 'https://example.com/sakeenah.apk',
-                'size': 18 * 1024 * 1024,
-              },
-            ],
-          }),
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'tag_name': 'v1.2.0',
+              'name': 'الإصدار 1.2.0',
+              'body': '- إضافة نظام التحديثات التلقائي\n- تحسين المصحف',
+              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v1.2.0',
+              'published_at': '2026-12-01T10:00:00Z',
+              'assets': [
+                {
+                  'name': 'sakeenah_1.2.0_amd64.deb',
+                  'browser_download_url': 'https://example.com/sakeenah.deb',
+                  'size': 25 * 1024 * 1024,
+                },
+                {
+                  'name': 'sakeenah-linux-x64.tar.gz',
+                  'browser_download_url': 'https://example.com/sakeenah.tar.gz',
+                  'size': 24 * 1024 * 1024,
+                },
+                {
+                  'name': 'sakeenah-windows-setup.exe',
+                  'browser_download_url': 'https://example.com/sakeenah.exe',
+                  'size': 20 * 1024 * 1024,
+                },
+                {
+                  'name': 'sakeenah-macos.dmg',
+                  'browser_download_url': 'https://example.com/sakeenah.dmg',
+                  'size': 22 * 1024 * 1024,
+                },
+                {
+                  'name': 'sakeenah-android.apk',
+                  'browser_download_url': 'https://example.com/sakeenah.apk',
+                  'size': 18 * 1024 * 1024,
+                },
+              ],
+            }),
+          ),
           200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
 

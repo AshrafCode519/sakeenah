@@ -155,14 +155,14 @@ class UpdateService {
 
       Map<String, dynamic>? releaseJson;
       if (response.statusCode == 200) {
-        releaseJson = jsonDecode(response.body) as Map<String, dynamic>;
+        releaseJson = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
       } else if (response.statusCode == 404) {
         // Fallback when no stable release is flagged as latest yet
         final listResp = await httpClient
             .get(Uri.parse(releasesListApiUrl), headers: headers)
             .timeout(const Duration(seconds: 8));
         if (listResp.statusCode == 200) {
-          final list = jsonDecode(listResp.body) as List<dynamic>;
+          final list = jsonDecode(utf8.decode(listResp.bodyBytes)) as List<dynamic>;
           if (list.isNotEmpty && list.first is Map<String, dynamic>) {
             releaseJson = list.first as Map<String, dynamic>;
           } else {
