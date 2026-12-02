@@ -26,16 +26,16 @@
 يمكنك تحميل النسخ الجاهزة مباشرة من صفحة [**Releases**](https://github.com/AshrafCode519/sakeenah/releases) أو من أحدث عملية بناء في [**GitHub Actions**](https://github.com/AshrafCode519/sakeenah/actions).
 
 ### 1. تثبيت نسخة ويندوز (`Setup.exe` أو النسخة المحمولة `.zip`):
-- حمّل ملف **`sakeenah-3.0.0-windows-setup.exe`** وشغّله للتثبيت المباشر مع شريط النافذة الزمردي المخصّص، اختصار سطح المكتب، التشغيل التلقائي لإشعارات الأذكار والصلوات، العدّاد المباشر للصلاة القادمة في الـ System Tray، ودعم أزرار الوسائط.
+- حمّل ملف **`sakeenah-3.0.1-windows-setup.exe`** وشغّله للتثبيت المباشر مع شريط النافذة الزمردي المخصّص، اختصار سطح المكتب، التشغيل التلقائي لإشعارات الأذكار والصلوات، العدّاد المباشر للصلاة القادمة في الـ System Tray، ودعم أزرار الوسائط.
 - أو حمّل النسخة المحمولة **`sakeenah-windows-x64.zip`** وفك الضغط وشغّل `sakeenah.exe`.
 
 ### 2. تطبيق أندرويد (`.apk`):
-- حمّل **`sakeenah-3.0.0-android.apk`** مباشرةً من صفحة Releases وثبّته على هاتفك الأندرويد.
+- حمّل **`sakeenah-3.0.1-android.apk`** مباشرةً من صفحة Releases وثبّته على هاتفك الأندرويد.
 
 ### 3. تثبيت حزمة دبيان / أوبونتو (`.deb`):
 مناسب لتوزيعات **Ubuntu**, **Debian**, **Linux Mint**, **Pop!_OS**:
 ```bash
-sudo dpkg -i sakeenah_3.0.0_amd64.deb
+sudo dpkg -i sakeenah_3.0.1_amd64.deb
 # في حال نقص أي مكتبات:
 sudo apt-get install -f
 ```

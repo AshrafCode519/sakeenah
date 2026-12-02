@@ -263,10 +263,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: AppTypography.cairo(fontWeight: FontWeight.bold),
         ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: ListView(
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: ListView(
             padding: const EdgeInsets.all(18),
             children: [
               Text(
@@ -808,6 +810,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

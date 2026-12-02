@@ -171,10 +171,12 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
           style: AppTypography.cairo(fontWeight: FontWeight.bold),
         ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: Column(
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: Column(
             children: [
               Container(
                 margin: const EdgeInsets.fromLTRB(16, 14, 16, 8),
@@ -457,6 +459,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

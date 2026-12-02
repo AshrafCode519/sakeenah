@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/services/audio_service.dart';
 import 'core/services/desktop_window_service.dart';
 import 'core/services/quran_15_lines_service.dart';
 import 'core/services/storage_service.dart';
+import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/khatmah/khatmah_screen.dart';
@@ -73,7 +75,25 @@ class _SakeenahAppState extends State<SakeenahApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final overlayStyle = _isDark
+        ? const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            systemNavigationBarColor: AppColors.darkSurface,
+            systemNavigationBarDividerColor: Color(0xFF223E35),
+            systemNavigationBarIconBrightness: Brightness.light,
+          )
+        : const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            systemNavigationBarColor: AppColors.parchment,
+            systemNavigationBarDividerColor: Color(0xFFE2D9C8),
+            systemNavigationBarIconBrightness: Brightness.dark,
+          );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: MaterialApp(
       navigatorKey: _navigatorKey,
       title: 'سَكِينة - القرآن الكريم والأذكار',
       debugShowCheckedModeBanner: false,
@@ -137,6 +157,7 @@ class _SakeenahAppState extends State<SakeenahApp> {
         child: HomeScreen(
           onThemeChanged: _updateTheme,
         ),
+      ),
       ),
     );
   }

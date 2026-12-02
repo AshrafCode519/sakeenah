@@ -187,16 +187,19 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: AppColors.gold))
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 880),
-                child: ListView(
-                  padding: const EdgeInsets.all(18),
-                  children: [
-                    _buildPlanCard(isDark),
-                    const SizedBox(height: 18),
-                    _buildStreaksAndHeatmapCard(isDark),
-                  ],
+          : SafeArea(
+              top: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 880),
+                  child: ListView(
+                    padding: const EdgeInsets.all(18),
+                    children: [
+                      _buildPlanCard(isDark),
+                      const SizedBox(height: 18),
+                      _buildStreaksAndHeatmapCard(isDark),
+                    ],
+                  ),
                 ),
               ),
             ),

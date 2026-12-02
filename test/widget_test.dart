@@ -21,8 +21,12 @@ import 'package:sakeenah/data/locations_data.dart';
 import 'package:sakeenah/models/app_update_info.dart';
 import 'package:sakeenah/models/khatmah_plan.dart';
 import 'package:sakeenah/models/quran_bookmark.dart';
+import 'package:sakeenah/data/quran_data.dart';
+import 'package:sakeenah/screens/athkar/athkar_categories_screen.dart';
+import 'package:sakeenah/screens/quran/surah_reader_screen.dart';
 import 'package:sakeenah/screens/quran/widgets/ayah_mushaf_view.dart';
 import 'package:sakeenah/screens/widgets/desktop_title_bar.dart';
+import 'package:sakeenah/screens/widgets/mini_audio_bar.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -582,6 +586,76 @@ void main() {
       expect(loc, isNotNull);
       expect(loc!.city, 'Riyadh');
       expect(loc.utcOffset, 3.0);
+    });
+  });
+
+  group('Mobile layout & SafeArea regressions', () {
+    testWidgets(
+        'SurahReaderScreen keeps AppBar title visible and MiniAudioBar above system navbar on 360px phone',
+        (WidgetTester tester) async {
+      StorageService.resetForTests();
+      SharedPreferences.setMockInitialValues({'auto_check_updates': false});
+      await Quran15LinesService.instance.init();
+
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        QuranAudioService().currentAyahPlaying.value = null;
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 760),
+              padding: EdgeInsets.only(bottom: 48),
+            ),
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: SurahReaderScreen(surah: QuranData.allSurahs.first),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final titleFinder = find.text('سُورَةُ الفَاتِحَة');
+      expect(titleFinder, findsOneWidget);
+      expect(tester.getSize(titleFinder).width, greaterThan(40));
+      expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
+
+      QuranAudioService().currentAyahPlaying.value = 1;
+      await tester.pumpAndSettle();
+
+      final barFinder = find.byType(MiniAudioBar);
+      expect(barFinder, findsOneWidget);
+      expect(tester.getRect(barFinder).bottom, lessThanOrEqualTo(760 - 48 + 0.1));
+    });
+
+    testWidgets(
+        'AthkarCategoriesScreen wraps long category title cleanly at 360px width',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: AthkarCategoriesScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('أذكار النوم والاستيقاظ'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

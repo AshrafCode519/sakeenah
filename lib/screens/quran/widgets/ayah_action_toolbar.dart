@@ -36,16 +36,16 @@ class AyahActionToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       decoration: BoxDecoration(
         gradient: AppColors.islamicGradient,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.gold, width: 1.5),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.gold, width: 1.4),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -53,36 +53,43 @@ class AyahActionToolbar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 10, left: 16, right: 16),
+            padding: const EdgeInsets.only(top: 6, left: 12, right: 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.gold.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'سورة ${surah.name} : آية ${ArabicUtils.toArabicDigits(ayah.numberInSurah)}',
-                        style: AppTypography.cairo(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.goldLight,
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.gold.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            'سورة ${surah.name} : آية ${ArabicUtils.toArabicDigits(ayah.numberInSurah)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.cairo(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.goldLight,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    if (isBookmarked) ...[
-                      const SizedBox(width: 8),
-                      const Icon(Icons.bookmark_rounded, color: Colors.redAccent, size: 16),
-                      Text(
-                        'موضع الفاصل',
-                        style: AppTypography.cairo(fontSize: 11, color: Colors.white70),
-                      ),
+                      if (isBookmarked) ...[
+                        const SizedBox(width: 6),
+                        const Icon(Icons.bookmark_rounded, color: Colors.redAccent, size: 15),
+                        Text(
+                          'موضع الفاصل',
+                          style: AppTypography.cairo(fontSize: 10.5, color: Colors.white70),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
@@ -93,9 +100,9 @@ class AyahActionToolbar extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(color: Colors.white24, height: 12),
+          const Divider(color: Colors.white24, height: 8),
           Padding(
-            padding: const EdgeInsets.only(bottom: 12, left: 8, right: 8),
+            padding: const EdgeInsets.only(bottom: 6, left: 6, right: 6),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [

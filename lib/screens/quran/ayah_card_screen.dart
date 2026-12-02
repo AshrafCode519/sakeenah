@@ -180,9 +180,11 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -456,6 +458,7 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -120,8 +120,10 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
           // Progress summary bar
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -168,6 +170,7 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

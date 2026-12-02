@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "D:/اذكار وايه/linux"
+    "cmake.sourceDirectory": "D:/اذكار وايه/linux",
+    "java.configuration.updateBuildConfiguration": "interactive"
 }
