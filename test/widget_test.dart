@@ -621,7 +621,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final titleFinder = find.text('سُورَةُ الفَاتِحَة');
+      final firstSurah = QuranData.allSurahs.first;
+      final titleFinder = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('سُورَةُ ${firstSurah.name}'),
+      );
       expect(titleFinder, findsOneWidget);
       expect(tester.getSize(titleFinder).width, greaterThan(40));
       expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
@@ -632,6 +636,9 @@ void main() {
       final barFinder = find.byType(MiniAudioBar);
       expect(barFinder, findsOneWidget);
       expect(tester.getRect(barFinder).bottom, lessThanOrEqualTo(760 - 48 + 0.1));
+
+      QuranAudioService().currentAyahPlaying.value = null;
+      await tester.pump();
     });
 
     testWidgets(

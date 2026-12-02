@@ -101,41 +101,64 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'سُورَةُ ${primarySurah.name}',
-                    style: AppTypography.amiri(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? AppColors.goldLight : AppColors.primary,
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        'سُورَةُ ${primarySurah.name}',
+                        maxLines: 1,
+                        style: AppTypography.amiri(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.primary,
+                        ),
+                      ),
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CustomPaint(
-                          painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.0),
-                        ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CustomPaint(
+                              painter: IslamicStarPainter(
+                                  color: AppColors.gold, strokeWidth: 1.0),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'الحِزْبُ ${ArabicUtils.toArabicDigits(hizbNumber)}',
+                            maxLines: 1,
+                            style: AppTypography.cairo(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white60 : AppColors.goldDark,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'الحِزْبُ ${ArabicUtils.toArabicDigits(hizbNumber)}',
-                        style: AppTypography.cairo(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white60 : AppColors.goldDark,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                  Text(
-                    ArabicUtils.getJuzName(juzNumber),
-                    style: AppTypography.cairo(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(
+                        ArabicUtils.getJuzName(juzNumber),
+                        maxLines: 1,
+                        style: AppTypography.cairo(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -191,46 +214,83 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    TextButton.icon(
-                      onPressed: widget.hasPreviousPage ? widget.onPreviousPage : null,
-                      icon: const Icon(Icons.arrow_forward_ios_rounded, size: 13),
-                      label: Text(
-                        'السابقة',
-                        style: AppTypography.cairo(fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.gold,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.12),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
-                        style: AppTypography.cairo(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: widget.hasPreviousPage ? widget.onPreviousPage : null,
+                          icon: const Icon(Icons.arrow_forward_ios_rounded, size: 13),
+                          label: Text(
+                            'السابقة',
+                            maxLines: 1,
+                            style: AppTypography.cairo(
+                                fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.gold,
+                            minimumSize: const Size(0, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            disabledForegroundColor:
+                                Colors.grey.withValues(alpha: 0.3),
+                          ),
                         ),
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: widget.hasNextPage ? widget.onNextPage : null,
-                      label: Text(
-                        'التالية',
-                        style: AppTypography.cairo(fontSize: 12, fontWeight: FontWeight.bold),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.gold
+                                .withValues(alpha: isDark ? 0.2 : 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                                color: AppColors.gold.withValues(alpha: 0.4)),
+                          ),
+                          child: Text(
+                            '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
+                            maxLines: 1,
+                            style: AppTypography.cairo(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? AppColors.goldLight
+                                  : AppColors.goldDark,
+                            ),
+                          ),
+                        ),
                       ),
-                      icon: const Icon(Icons.arrow_back_ios_rounded, size: 13),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.gold,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        disabledForegroundColor: Colors.grey.withValues(alpha: 0.3),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                          onPressed: widget.hasNextPage ? widget.onNextPage : null,
+                          label: Text(
+                            'التالية',
+                            maxLines: 1,
+                            style: AppTypography.cairo(
+                                fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                          icon: const Icon(Icons.arrow_back_ios_rounded, size: 13),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.gold,
+                            minimumSize: const Size(0, 36),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            disabledForegroundColor:
+                                Colors.grey.withValues(alpha: 0.3),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -485,38 +545,47 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.1),
             ),
           ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'سُورَةُ $surahName',
-                  style: AppTypography.amiri(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? AppColors.goldLight : AppColors.primary,
-                  ),
-                ),
-                if (versesCount > 0) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                    decoration: BoxDecoration(
-                      color: AppColors.gold.withValues(alpha: isDark ? 0.2 : 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '$revelation • آيَاتُهَا ${ArabicUtils.toArabicDigits(versesCount)}',
-                      style: AppTypography.cairo(
-                        fontSize: 9.5,
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'سُورَةُ $surahName',
+                      style: AppTypography.amiri(
+                        fontSize: 17,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                        color: isDark ? AppColors.goldLight : AppColors.primary,
                       ),
                     ),
-                  ),
-                ],
-              ],
+                    if (versesCount > 0) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: AppColors.gold
+                              .withValues(alpha: isDark ? 0.2 : 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '$revelation • آيَاتُهَا ${ArabicUtils.toArabicDigits(versesCount)}',
+                          style: AppTypography.cairo(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark
+                                ? AppColors.goldLight
+                                : AppColors.goldDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
           SizedBox(
