@@ -375,25 +375,27 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
             color: _bookmarkPageNumber == _currentPage ? Colors.amber : null,
             tooltip: 'حفظ الفاصلة عند هذه الصفحة',
             onPressed: () async {
-              final startCoord = Quran15LinesService.pageStarts[(_currentPage - 1).clamp(0, 603)];
+              final messenger = ScaffoldMessenger.of(context);
+              final savedPage = _currentPage;
+              final startCoord = Quran15LinesService.pageStarts[(savedPage - 1).clamp(0, 603)];
               final activeSurah = startCoord[0];
               final activeAyah = startCoord[1];
               final storage = await StorageService.getInstance();
               await storage.saveBookmark(
                 surah: activeSurah,
                 ayah: activeAyah,
-                page: _currentPage,
+                page: savedPage,
               );
               if (!mounted) return;
               setState(() {
-                _bookmarkPageNumber = _currentPage;
+                _bookmarkPageNumber = savedPage;
                 _bookmarkSurahNumber = activeSurah;
                 _bookmarkAyahNumber = activeAyah;
               });
-              ScaffoldMessenger.of(context).showSnackBar(
+              messenger.showSnackBar(
                 SnackBar(
                   content: Text(
-                    'تم حفظ الفاصلة عند صفحة ${ArabicUtils.toArabicDigits(_currentPage)} (آية ${ArabicUtils.toArabicDigits(activeAyah)})',
+                    'تم حفظ الفاصلة عند صفحة ${ArabicUtils.toArabicDigits(savedPage)} (آية ${ArabicUtils.toArabicDigits(activeAyah)})',
                     style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
                   ),
                   backgroundColor: AppColors.primary,
