@@ -171,12 +171,23 @@ class PrayerTimesService {
     );
   }
 
-  /// Auto-detects current approximate city & coordinates via HTTPS IP geolocation.
+  /// Auto-detects current approximate city & coordinates via HTTPS IP geolocation
+  /// (primary: ipapi.co, fallback: ipwho.is).
   static Future<LocationModel?> detectLocationFromNetwork({
     http.Client? client,
   }) async {
     final httpClient = client ?? http.Client();
     final shouldClose = client == null;
+    try {
+      final primary = await _detectViaIpApi(httpClient);
+      if (primary != null) return primary;
+      return await _detectViaIpWhoIs(httpClient);
+    } finally {
+      if (shouldClose) httpClient.close();
+    }
+  }
+
+  static Future<LocationModel?> _detectViaIpApi(http.Client httpClient) async {
     try {
       final resp = await httpClient
           .get(
@@ -219,8 +230,48 @@ class PrayerTimesService {
       );
     } catch (_) {
       return null;
-    } finally {
-      if (shouldClose) httpClient.close();
+    }
+  }
+
+  static Future<LocationModel?> _detectViaIpWhoIs(
+      http.Client httpClient) async {
+    try {
+      final resp = await httpClient
+          .get(
+            Uri.parse('https://ipwho.is/'),
+            headers: const {'User-Agent': 'Sakeenah-App'},
+          )
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200) return null;
+
+      final data =
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      if (data['success'] == false) return null;
+      final lat = (data['latitude'] as num?)?.toDouble();
+      final lon = (data['longitude'] as num?)?.toDouble();
+      if (lat == null || lon == null) return null;
+
+      final city = (data['city'] as String? ?? 'موقعي الحالي').trim();
+      final country = (data['country'] as String? ?? 'تحديد تلقائي').trim();
+      final tz = data['timezone'] as Map<String, dynamic>?;
+      final offsetSec = (tz?['offset'] as num?)?.toDouble();
+      final utcHours = offsetSec != null
+          ? offsetSec / 3600.0
+          : DateTime.now().timeZoneOffset.inMinutes / 60.0;
+
+      return LocationModel(
+        country: country,
+        city: city.isEmpty ? 'موقعي الحالي' : city,
+        latitude: lat,
+        longitude: lon,
+        utcOffset: utcHours,
+        methodName: 'رابطة العالم الإسلامي (تحديد تلقائي)',
+        methodId: 3,
+        fajrAngle: 18.0,
+        ishaAngle: 17.0,
+      );
+    } catch (_) {
+      return null;
     }
   }
 

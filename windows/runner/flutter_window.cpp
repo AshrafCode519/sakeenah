@@ -139,6 +139,33 @@ void FlutterWindow::SetupNotificationChannel() {
             }
           }
           result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "updateTrayStatus") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args) {
+            EnsureTrayIcon();
+            auto tip_it = args->find(flutter::EncodableValue("tooltip"));
+            if (tip_it != args->end() && tray_icon_added_) {
+              if (const auto* s = std::get_if<std::string>(&tip_it->second)) {
+                const std::wstring wide_tip = Utf16FromUtf8(*s);
+                if (!wide_tip.empty()) {
+                  tray_nid_.uFlags = NIF_TIP;
+                  CopyTruncatedWide(
+                      tray_nid_.szTip,
+                      sizeof(tray_nid_.szTip) / sizeof(wchar_t),
+                      wide_tip);
+                  ::Shell_NotifyIconW(NIM_MODIFY, &tray_nid_);
+                }
+              }
+            }
+            auto line_it = args->find(flutter::EncodableValue("nextPrayerLine"));
+            if (line_it != args->end()) {
+              if (const auto* s = std::get_if<std::string>(&line_it->second)) {
+                tray_next_prayer_line_ = Utf16FromUtf8(*s);
+              }
+            }
+          }
+          result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "exitApp") {
           force_close_ = true;
           HWND hwnd = GetHandle();
@@ -198,6 +225,21 @@ void FlutterWindow::SetupWindowChannel() {
           if (hwnd) {
             // Keep immersive dark border enabled to harmonize with emerald/dark chrome.
             Win32Window::SetImmersiveDarkMode(hwnd, true);
+          }
+          result->Success(flutter::EncodableValue(true));
+        } else if (call.method_name() == "setWindowTitle") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args && hwnd) {
+            auto title_it = args->find(flutter::EncodableValue("title"));
+            if (title_it != args->end()) {
+              if (const auto* s = std::get_if<std::string>(&title_it->second)) {
+                const std::wstring wide = Utf16FromUtf8(*s);
+                if (!wide.empty()) {
+                  ::SetWindowTextW(hwnd, wide.c_str());
+                }
+              }
+            }
           }
           result->Success(flutter::EncodableValue(true));
         } else if (call.method_name() == "showSystemMenu") {
@@ -305,6 +347,12 @@ void FlutterWindow::ShowTrayContextMenu() {
     return;
   }
 
+  if (!tray_next_prayer_line_.empty()) {
+    ::AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, 0,
+                  tray_next_prayer_line_.c_str());
+    ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  }
+
   ::AppendMenuW(menu, MF_STRING, kTrayMenuShow,
                 L"\u0641\u062A\u062D \u0633\u064E\u0643\u0650\u064A\u0646\u0629 - Open Sakeenah");
   ::AppendMenuW(menu, MF_STRING, kTrayMenuTestNotify,
@@ -384,6 +432,40 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         NotifyWindowStateChanged(hwnd);
       }
       break;
+    case WM_APPCOMMAND: {
+      const int app_cmd = static_cast<int>(GET_APPCOMMAND_LPARAM(lparam));
+      const char* command_name = nullptr;
+      switch (app_cmd) {
+        case APPCOMMAND_MEDIA_PLAY_PAUSE:
+          command_name = "playPause";
+          break;
+        case APPCOMMAND_MEDIA_PLAY:
+          command_name = "play";
+          break;
+        case APPCOMMAND_MEDIA_PAUSE:
+          command_name = "pause";
+          break;
+        case APPCOMMAND_MEDIA_STOP:
+          command_name = "stop";
+          break;
+        case APPCOMMAND_MEDIA_NEXTTRACK:
+          command_name = "next";
+          break;
+        case APPCOMMAND_MEDIA_PREVIOUSTRACK:
+          command_name = "previous";
+          break;
+      }
+      if (command_name != nullptr && window_channel_ && flutter_controller_) {
+        flutter::EncodableMap args;
+        args[flutter::EncodableValue("command")] =
+            flutter::EncodableValue(std::string(command_name));
+        window_channel_->InvokeMethod(
+            "onMediaCommand",
+            std::make_unique<flutter::EncodableValue>(std::move(args)));
+        return TRUE;
+      }
+      break;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

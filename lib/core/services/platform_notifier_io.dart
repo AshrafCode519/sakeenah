@@ -84,6 +84,22 @@ class PlatformNotifier {
     }
   }
 
+  static Future<bool> updateTrayStatus({
+    required String tooltip,
+    String? nextPrayerLine,
+  }) async {
+    if (!Platform.isWindows) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('updateTrayStatus', {
+        'tooltip': tooltip,
+        if (nextPrayerLine != null) 'nextPrayerLine': nextPrayerLine,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> scheduleNotification({
     required int id,
     required String title,

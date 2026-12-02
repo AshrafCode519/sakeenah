@@ -25,6 +25,7 @@ class MushafTafseerSheet extends StatefulWidget {
 }
 
 class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
+  String _selectedEdition = 'ar.muyassar';
   String? _tafseerText;
   bool _isLoading = false;
   late final TextEditingController _noteController;
@@ -34,21 +35,37 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
   void initState() {
     super.initState();
     _noteController = TextEditingController();
-    _tafseerText = widget.ayah.tafseer ??
-        Quran15LinesService.instance.getTafseer(
-          widget.ayah.surahNumber,
-          widget.ayah.numberInSurah,
-        );
     _loadNote();
-    if (_tafseerText == null || _tafseerText!.isEmpty) {
-      _fetchTafseer();
-    }
+    _loadTafseerForEdition(_selectedEdition);
   }
 
   @override
   void dispose() {
     _noteController.dispose();
     super.dispose();
+  }
+
+  void _loadTafseerForEdition(String edition) {
+    final local = Quran15LinesService.instance.getTafseer(
+      widget.ayah.surahNumber,
+      widget.ayah.numberInSurah,
+      edition: edition,
+    );
+    final fallbackMuyassar =
+        edition == 'ar.muyassar' ? widget.ayah.tafseer : null;
+    final resolved = (local != null && local.isNotEmpty)
+        ? local
+        : (fallbackMuyassar != null && fallbackMuyassar.isNotEmpty)
+            ? fallbackMuyassar
+            : null;
+    setState(() {
+      _selectedEdition = edition;
+      _tafseerText = resolved;
+      _isLoading = false;
+    });
+    if (resolved == null) {
+      _fetchTafseer(edition);
+    }
   }
 
   Future<void> _loadNote() async {
@@ -78,11 +95,11 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
     );
   }
 
-  Future<void> _fetchTafseer() async {
+  Future<void> _fetchTafseer(String edition) async {
     setState(() => _isLoading = true);
     try {
       final url = Uri.parse(
-        'https://api.alquran.cloud/v1/ayah/${widget.ayah.number}/ar.muyassar',
+        'https://api.alquran.cloud/v1/ayah/${widget.ayah.number}/$edition',
       );
       final response = await http.get(url).timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
@@ -90,8 +107,12 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
             jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
         final text = data['data']?['text'] as String?;
         if (text != null && text.trim().isNotEmpty) {
-          Quran15LinesService.cacheTafseer(widget.ayah.number, text);
-          if (mounted) {
+          Quran15LinesService.cacheEditionTafseer(
+            edition,
+            widget.ayah.number,
+            text,
+          );
+          if (mounted && _selectedEdition == edition) {
             setState(() {
               _tafseerText = text.trim();
               _isLoading = false;
@@ -101,7 +122,7 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
         }
       }
     } catch (_) {}
-    if (mounted) {
+    if (mounted && _selectedEdition == edition) {
       setState(() => _isLoading = false);
     }
   }
@@ -109,9 +130,14 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final editionTitle =
+        Quran15LinesService.availableTafseerEditions[_selectedEdition] ??
+            'التفسير الميسّر';
     final displayTafseer = (_tafseerText != null && _tafseerText!.isNotEmpty)
         ? _tafseerText!
-        : 'تعذّر جلب التفسير الميسر حالياً (يرجى التحقق من الاتصال بالإنترنت، وعند فتح أي سورة بالاتصال سيُحفظ تفسيرها أوفلاين).';
+        : _selectedEdition == 'ar.muyassar'
+            ? 'تعذّر جلب التفسير الميسّر حالياً.'
+            : 'يتطلب جلب $editionTitle اتصالاً بالإنترنت في المرة الأولى (التفسير الميسّر متاح دائماً بدون نت).';
 
     return Container(
       constraints: BoxConstraints(
@@ -201,9 +227,43 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: Quran15LinesService.availableTafseerEditions.entries
+                        .map((entry) {
+                      final selected = _selectedEdition == entry.key;
+                      return ChoiceChip(
+                        label: Text(
+                          entry.key == 'ar.muyassar'
+                              ? 'الميسّر (أوفلاين)'
+                              : entry.value,
+                          style: AppTypography.cairo(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                            color: selected
+                                ? Colors.white
+                                : (isDark ? AppColors.goldLight : AppColors.primary),
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: AppColors.primary,
+                        backgroundColor: isDark
+                            ? AppColors.darkCard
+                            : AppColors.parchment,
+                        side: BorderSide(
+                          color: selected
+                              ? AppColors.gold
+                              : AppColors.gold.withValues(alpha: 0.3),
+                        ),
+                        onSelected: (_) => _loadTafseerForEdition(entry.key),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
                   Text(
-                    'التفسير الميسّر:',
+                    '$editionTitle:',
                     style: AppTypography.cairo(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,

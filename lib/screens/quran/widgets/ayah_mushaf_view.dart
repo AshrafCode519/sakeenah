@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/islamic_patterns.dart';
 import '../../../core/utils/arabic_numbers.dart';
+import '../../../core/utils/tajweed_parser.dart';
 import '../../../core/services/quran_15_lines_service.dart';
 import '../../../models/surah_model.dart';
 import '../../../models/ayah_model.dart';
@@ -18,6 +19,10 @@ class AyahMushafView extends StatefulWidget {
   final int? bookmarkSurahNumber;
   final Set<int> multiBookmarkedGlobalAyahs;
   final Set<int> notedGlobalAyahs;
+  final bool tajweedEnabled;
+  final bool hifzModeEnabled;
+  final bool hifzFirstWordHint;
+  final Set<int> revealedHifzGlobals;
   final bool isSpreadSidePage;
   final Function(AyahModel ayah) onAyahSelected;
   final VoidCallback? onNextPage;
@@ -35,6 +40,10 @@ class AyahMushafView extends StatefulWidget {
     this.bookmarkSurahNumber,
     this.multiBookmarkedGlobalAyahs = const {},
     this.notedGlobalAyahs = const {},
+    this.tajweedEnabled = false,
+    this.hifzModeEnabled = false,
+    this.hifzFirstWordHint = true,
+    this.revealedHifzGlobals = const {},
     this.isSpreadSidePage = false,
     required this.onAyahSelected,
     this.onNextPage,
@@ -49,6 +58,7 @@ class AyahMushafView extends StatefulWidget {
 
 class _AyahMushafViewState extends State<AyahMushafView> {
   final List<TapGestureRecognizer> _recognizers = [];
+  final Set<int> _renderedHintGlobals = {};
 
   @override
   void dispose() {
@@ -72,6 +82,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
   @override
   Widget build(BuildContext context) {
     _disposeRecognizers();
+    _renderedHintGlobals.clear();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final service = Quran15LinesService.instance;
     final lines = service.parsePage(widget.pageNumber);
@@ -609,6 +620,88 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             recognizer: _createRecognizer(() => _triggerAyahSelect(seg)),
           ),
         );
+      } else if (widget.hifzModeEnabled &&
+          !widget.revealedHifzGlobals.contains(seg.globalAyahNumber)) {
+        final fullText = Quran15LinesService.instance
+            .getFullAyahText(seg.surahNumber, seg.ayahNumberInSurah)
+            .trim();
+        final fullWords =
+            fullText.isEmpty ? const <String>[] : fullText.split(RegExp(r'\s+'));
+        final segWords =
+            seg.text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+        final isStartOfAyah = !_renderedHintGlobals.contains(seg.globalAyahNumber) &&
+            fullWords.isNotEmpty &&
+            segWords.isNotEmpty &&
+            segWords.first == fullWords.first &&
+            seg.text.trim().startsWith(fullWords.first);
+
+        final recognizer = _createRecognizer(() => _triggerAyahSelect(seg));
+        if (widget.hifzFirstWordHint && isStartOfAyah) {
+          _renderedHintGlobals.add(seg.globalAyahNumber);
+          spans.add(
+            TextSpan(
+              text: '${segWords.first} ',
+              style: AppTypography.quran(
+                fontSize: verseFontSize,
+                fontWeight: FontWeight.w600,
+                color: isDark ? AppColors.goldLight : AppColors.primary,
+                backgroundColor: bgColor,
+              ),
+              recognizer: recognizer,
+            ),
+          );
+          if (segWords.length > 1) {
+            final maskedCount = segWords.length - 1;
+            final dots = List.generate(maskedCount, (_) => '••••').join(' ');
+            spans.add(
+              TextSpan(
+                text: '$dots ',
+                style: AppTypography.cairo(
+                  fontSize: verseFontSize * 0.72,
+                  color: (isDark ? Colors.white30 : Colors.black26),
+                  backgroundColor: bgColor,
+                  letterSpacing: 0.4,
+                ),
+                recognizer: recognizer,
+              ),
+            );
+          }
+        } else {
+          final dots = List.generate(segWords.length.clamp(1, 16), (_) => '••••').join(' ');
+          spans.add(
+            TextSpan(
+              text: '$dots ',
+              style: AppTypography.cairo(
+                fontSize: verseFontSize * 0.72,
+                color: (isDark ? Colors.white30 : Colors.black26),
+                backgroundColor: bgColor,
+                letterSpacing: 0.4,
+              ),
+              recognizer: recognizer,
+            ),
+          );
+        }
+      } else if (widget.tajweedEnabled) {
+        final tokens = TajweedParser.tokenizeSegment(seg.text);
+        final defaultColor =
+            isDark ? const Color(0xFFF2F4F3) : const Color(0xFF141F1A);
+        final recognizer = _createRecognizer(() => _triggerAyahSelect(seg));
+        for (final tok in tokens) {
+          final ruleColor = TajweedParser.colorForRule(tok.rule, isDark);
+          spans.add(
+            TextSpan(
+              text: '${tok.text} ',
+              style: AppTypography.quran(
+                fontSize: verseFontSize,
+                fontWeight: FontWeight.w500,
+                color: ruleColor ?? defaultColor,
+                backgroundColor: bgColor,
+                letterSpacing: isFrontispiecePage ? 0.35 : 0.2,
+              ),
+              recognizer: recognizer,
+            ),
+          );
+        }
       } else {
         spans.add(
           TextSpan(

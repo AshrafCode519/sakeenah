@@ -4,6 +4,7 @@ import '../../models/ayah_model.dart';
 import '../../models/surah_model.dart';
 import '../../data/quran_data.dart';
 import '../utils/arabic_numbers.dart';
+import 'gzip_decoder.dart';
 import 'storage_service.dart';
 
 class QuranSearchResult {
@@ -72,6 +73,17 @@ class Quran15LinesService {
   static final Map<int, String> _normalizedAyahTexts = {};
   static final Map<int, int> _ayahPageMap = {};
   static final Map<int, String> _tafseerCache = {};
+  static List<String>? _bundledMuyassarTafseer;
+  static final Map<String, String> _editionTafseerCache = {};
+
+  static const Map<String, String> availableTafseerEditions = {
+    'ar.muyassar': 'التفسير الميسّر (بلا إنترنت)',
+    'ar.jalalayn': 'تفسير الجلالين',
+    'ar.baghawi': 'تفسير البغوي',
+  };
+
+  bool get hasFullOfflineTafseer =>
+      _bundledMuyassarTafseer != null && _bundledMuyassarTafseer!.length == 6236;
 
   Quran15LinesService._();
 
@@ -151,19 +163,36 @@ class Quran15LinesService {
   }
 
   Future<void> init() async {
-    if (_cachedPages != null && _cachedPages!.length == 604 && _fullAyahTexts.isNotEmpty) {
-      await _preloadPersistedTafseer();
+    if (_cachedPages == null || _cachedPages!.length != 604 || _fullAyahTexts.isEmpty) {
+      try {
+        final jsonStr = await rootBundle.loadString('assets/data/quran_15_lines.json');
+        final dynamicList = jsonDecode(jsonStr) as List<dynamic>;
+        _cachedPages = dynamicList.map((p) => (p as List<dynamic>).cast<String>()).toList();
+        _indexAllAyahs();
+      } catch (_) {
+        // Handled gracefully by callers checking empty lines
+      }
+    }
+    await _preloadBundledMuyassarTafseer();
+    await _preloadPersistedTafseer();
+  }
+
+  Future<void> _preloadBundledMuyassarTafseer() async {
+    if (_bundledMuyassarTafseer != null && _bundledMuyassarTafseer!.length == 6236) {
       return;
     }
     try {
-      final jsonStr = await rootBundle.loadString('assets/data/quran_15_lines.json');
-      final dynamicList = jsonDecode(jsonStr) as List<dynamic>;
-      _cachedPages = dynamicList.map((p) => (p as List<dynamic>).cast<String>()).toList();
-      _indexAllAyahs();
-    } catch (_) {
-      // Handled gracefully by callers checking empty lines
-    }
-    await _preloadPersistedTafseer();
+      final byteData = await rootBundle.load('assets/data/tafseer_muyassar.json.gz');
+      final compressed = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+      final rawBytes = GzipAssetDecoder.decodeBytes(compressed);
+      if (rawBytes.isNotEmpty) {
+        final decoded = jsonDecode(utf8.decode(rawBytes)) as List<dynamic>;
+        _bundledMuyassarTafseer = decoded.map((e) => e.toString()).toList();
+      }
+    } catch (_) {}
   }
 
   Future<void> _preloadPersistedTafseer() async {
@@ -342,11 +371,25 @@ class Quran15LinesService {
     return '';
   }
 
-  /// Looks up built-in or cached tafseer for a given ayah, if available.
-  String? getTafseer(int surahNumber, int ayahNumberInSurah) {
+  /// Looks up bundled 6,236-ayah offline Muyassar, cached, or built-in tafseer.
+  String? getTafseer(
+    int surahNumber,
+    int ayahNumberInSurah, {
+    String edition = 'ar.muyassar',
+  }) {
     final globalNum = getGlobalAyahNumber(surahNumber, ayahNumberInSurah);
+    if (edition != 'ar.muyassar') {
+      return _editionTafseerCache['${edition}_$globalNum'];
+    }
+
     final cached = _tafseerCache[globalNum];
     if (cached != null && cached.isNotEmpty) return cached;
+
+    final bundled = _bundledMuyassarTafseer;
+    if (bundled != null && globalNum >= 1 && globalNum <= bundled.length) {
+      final text = bundled[globalNum - 1].trim();
+      if (text.isNotEmpty) return text;
+    }
 
     if (surahNumber == QuranData.ayatAlKursi.surahNumber &&
         ayahNumberInSurah == QuranData.ayatAlKursi.numberInSurah) {
@@ -366,6 +409,20 @@ class Quran15LinesService {
       }
     }
     return null;
+  }
+
+  static void cacheEditionTafseer(
+    String edition,
+    int globalAyahNumber,
+    String tafseer,
+  ) {
+    final cleaned = tafseer.trim();
+    if (cleaned.isEmpty) return;
+    if (edition == 'ar.muyassar') {
+      cacheTafseer(globalAyahNumber, cleaned);
+      return;
+    }
+    _editionTafseerCache['${edition}_$globalAyahNumber'] = cleaned;
   }
 
   /// Builds a complete AyahModel for any ayah tapped in the Mushaf.

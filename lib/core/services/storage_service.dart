@@ -125,12 +125,33 @@ class StorageService {
     );
   }
 
-  // --- Audio Reciter ---
+  // --- Audio Reciter & Mushaf Study Modes ---
   String get selectedReciter =>
       _prefs?.getString('selected_reciter') ?? 'banna.egypt_radio';
 
   Future<void> setSelectedReciter(String reciter) async {
     await _prefs?.setString('selected_reciter', reciter);
+  }
+
+  bool get tajweedColorsEnabled =>
+      _prefs?.getBool('tajweed_colors_enabled') ?? false;
+
+  Future<void> setTajweedColorsEnabled(bool enabled) async {
+    await _prefs?.setBool('tajweed_colors_enabled', enabled);
+  }
+
+  bool get hifzFirstWordHint =>
+      _prefs?.getBool('hifz_first_word_hint') ?? true;
+
+  Future<void> setHifzFirstWordHint(bool enabled) async {
+    await _prefs?.setBool('hifz_first_word_hint', enabled);
+  }
+
+  bool get syncMushafPageWithSurahAudio =>
+      _prefs?.getBool('sync_mushaf_page_surah_audio') ?? true;
+
+  Future<void> setSyncMushafPageWithSurahAudio(bool enabled) async {
+    await _prefs?.setBool('sync_mushaf_page_surah_audio', enabled);
   }
 
   // --- Floating Athkar & System Notifications Settings ---
@@ -553,6 +574,9 @@ class StorageService {
         'athanSoundEnabled': athanSoundEnabled,
         'minimizeToTrayOnClose': minimizeToTrayOnClose,
         'doublePageDesktopMushaf': doublePageDesktopMushaf,
+        'tajweedColorsEnabled': tajweedColorsEnabled,
+        'hifzFirstWordHint': hifzFirstWordHint,
+        'syncMushafPageWithSurahAudio': syncMushafPageWithSurahAudio,
         'prayerCalculationMethodOverride': prayerCalculationMethodOverride,
         'selectedCountry': selectedCountry,
         'selectedCity': selectedCity,
@@ -657,6 +681,21 @@ class StorageService {
         if (settings['doublePageDesktopMushaf'] is bool) {
           await setDoublePageDesktopMushaf(
             settings['doublePageDesktopMushaf'] as bool,
+          );
+        }
+        if (settings['tajweedColorsEnabled'] is bool) {
+          await setTajweedColorsEnabled(
+            settings['tajweedColorsEnabled'] as bool,
+          );
+        }
+        if (settings['hifzFirstWordHint'] is bool) {
+          await setHifzFirstWordHint(
+            settings['hifzFirstWordHint'] as bool,
+          );
+        }
+        if (settings['syncMushafPageWithSurahAudio'] is bool) {
+          await setSyncMushafPageWithSurahAudio(
+            settings['syncMushafPageWithSurahAudio'] as bool,
           );
         }
         if (settings['prayerCalculationMethodOverride'] is num) {

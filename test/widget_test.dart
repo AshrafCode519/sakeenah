@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sakeenah/main.dart';
 import 'package:sakeenah/core/utils/arabic_numbers.dart';
+import 'package:sakeenah/core/utils/tajweed_parser.dart';
 import 'package:sakeenah/core/services/audio_service.dart';
 import 'package:sakeenah/core/services/desktop_window_service.dart';
 import 'package:sakeenah/core/services/quran_15_lines_service.dart';
@@ -20,6 +21,7 @@ import 'package:sakeenah/data/locations_data.dart';
 import 'package:sakeenah/models/app_update_info.dart';
 import 'package:sakeenah/models/khatmah_plan.dart';
 import 'package:sakeenah/models/quran_bookmark.dart';
+import 'package:sakeenah/screens/quran/widgets/ayah_mushaf_view.dart';
 import 'package:sakeenah/screens/widgets/desktop_title_bar.dart';
 
 void main() {
@@ -260,14 +262,14 @@ void main() {
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({
-              'tag_name': 'v2.3.0',
-              'name': 'الإصدار 2.3.0',
+              'tag_name': 'v3.1.0',
+              'name': 'الإصدار 3.1.0',
               'body': '- إضافة نظام التحديثات التلقائي\n- تحسين المصحف',
-              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v2.3.0',
+              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v3.1.0',
               'published_at': '2026-12-02T10:00:00Z',
               'assets': [
                 {
-                  'name': 'sakeenah_2.3.0_amd64.deb',
+                  'name': 'sakeenah_3.1.0_amd64.deb',
                   'browser_download_url': 'https://example.com/sakeenah.deb',
                   'size': 25 * 1024 * 1024,
                 },
@@ -277,7 +279,7 @@ void main() {
                   'size': 24 * 1024 * 1024,
                 },
                 {
-                  'name': 'sakeenah-2.3.0-windows-setup.exe',
+                  'name': 'sakeenah-3.1.0-windows-setup.exe',
                   'browser_download_url': 'https://example.com/sakeenah.exe',
                   'size': 20 * 1024 * 1024,
                 },
@@ -302,12 +304,12 @@ void main() {
       final result =
           await UpdateService.checkForUpdates(force: true, client: mockClient);
       expect(result.status, UpdateCheckStatus.updateAvailable);
-      expect(result.updateInfo?.version, '2.3.0');
+      expect(result.updateInfo?.version, '3.1.0');
       expect(result.updateInfo?.assets.length, 5);
       expect(PlatformUpdater.pickBestAsset(result.updateInfo!.assets), isNotNull);
 
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isTrue);
-      await storage.setSkippedUpdateVersion('2.3.0');
+      await storage.setSkippedUpdateVersion('3.1.0');
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isFalse);
     });
   });
@@ -453,6 +455,133 @@ void main() {
       await tester.pump();
 
       expect(invokedMethods, containsAll(['minimize', 'toggleMaximize', 'close']));
+    });
+  });
+
+  group('v3.0 Offline Tafsir, Tajweed, Hifz & Multi-Geo', () {
+    test('loads complete 6236-ayah offline Muyassar tafsir bundle', () async {
+      await Quran15LinesService.instance.init();
+      expect(Quran15LinesService.instance.hasFullOfflineTafseer, isTrue);
+
+      final t1 = Quran15LinesService.instance.getTafseer(1, 1);
+      final tKursi = Quran15LinesService.instance.getTafseer(2, 255);
+      final tLast = Quran15LinesService.instance.getTafseer(114, 6);
+      expect(t1, isNotNull);
+      expect(t1, contains('الفاتحة'));
+      expect(tKursi, isNotNull);
+      expect(tKursi, contains('الله'));
+      expect(tLast, isNotNull);
+      expect(tLast!.length, greaterThan(5));
+    });
+
+    test('classifies core Uthmani Tajweed rules accurately at word level', () {
+      expect(TajweedParser.classifyWord('ٱلسَّمَآءِ'), TajweedRule.madd);
+      expect(TajweedParser.classifyWord('قَدْ'), TajweedRule.qalqalah);
+      expect(TajweedParser.classifyWord('إِنَّ'), TajweedRule.ghunnah);
+      expect(
+        TajweedParser.classifyWord('سَمِيعٌۢ', nextWord: 'بَصِيرٌ'),
+        TajweedRule.iqlab,
+      );
+      final tokens = TajweedParser.tokenizeSegment('إِنَّ قَدْ ٱلسَّمَآءِ');
+      expect(tokens.length, 3);
+      expect(tokens.map((t) => t.rule).toList(), [
+        TajweedRule.ghunnah,
+        TajweedRule.qalqalah,
+        TajweedRule.madd,
+      ]);
+    });
+
+    testWidgets('AyahMushafView supports Hifz masking and selective reveal',
+        (WidgetTester tester) async {
+      await Quran15LinesService.instance.init();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 760,
+              width: 480,
+              child: AyahMushafView(
+                pageNumber: 1,
+                selectedAyahNumberInSurah: null,
+                playingAyahGlobalNumber: null,
+                bookmarkAyahNumberInSurah: null,
+                tajweedEnabled: true,
+                hifzModeEnabled: true,
+                hifzFirstWordHint: true,
+                revealedHifzGlobals: const {},
+                onAyahSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Text && (w.textSpan?.toPlainText().contains('••••') ?? false),
+        ),
+        findsWidgets,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 760,
+              width: 480,
+              child: AyahMushafView(
+                pageNumber: 1,
+                selectedAyahNumberInSurah: null,
+                playingAyahGlobalNumber: null,
+                bookmarkAyahNumberInSurah: null,
+                tajweedEnabled: true,
+                hifzModeEnabled: true,
+                hifzFirstWordHint: true,
+                revealedHifzGlobals: const {1, 2, 3, 4, 5, 6, 7},
+                onAyahSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Text && (w.textSpan?.toPlainText().contains('••••') ?? false),
+        ),
+        findsNothing,
+      );
+    });
+
+    test('detectLocationFromNetwork falls back to ipwho.is on primary failure',
+        () async {
+      final mockClient = MockClient((request) async {
+        if (request.url.host == 'ipapi.co') {
+          return http.Response('rate limited', 429);
+        }
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'success': true,
+            'city': 'Riyadh',
+            'country': 'Saudi Arabia',
+            'latitude': 24.7136,
+            'longitude': 46.6753,
+            'timezone': {'offset': 10800},
+          })),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final loc = await PrayerTimesService.detectLocationFromNetwork(
+        client: mockClient,
+      );
+      expect(loc, isNotNull);
+      expect(loc!.city, 'Riyadh');
+      expect(loc.utcOffset, 3.0);
     });
   });
 }

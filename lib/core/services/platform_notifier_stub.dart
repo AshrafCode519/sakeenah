@@ -14,6 +14,12 @@ class PlatformNotifier {
   static Future<bool> setTrayBehavior({required bool minimizeToTray}) async =>
       false;
 
+  static Future<bool> updateTrayStatus({
+    required String tooltip,
+    String? nextPrayerLine,
+  }) async =>
+      false;
+
   static Future<bool> scheduleNotification({
     required int id,
     required String title,

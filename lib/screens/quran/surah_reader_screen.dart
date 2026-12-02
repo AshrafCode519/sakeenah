@@ -8,10 +8,12 @@ import '../../core/services/storage_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/arabic_numbers.dart';
+import '../../core/utils/tajweed_parser.dart';
 import '../../data/quran_data.dart';
 import '../../models/ayah_model.dart';
 import '../../models/quran_bookmark.dart';
 import '../../models/surah_model.dart';
+import '../settings/audio_downloads_screen.dart';
 import '../widgets/mini_audio_bar.dart';
 import 'ayah_card_screen.dart';
 import 'widgets/ayah_action_toolbar.dart';
@@ -40,6 +42,11 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
   bool _isLoading = true;
   bool _isMushafPageView = true;
   bool _doublePageEnabled = true;
+  bool _tajweedEnabled = false;
+  bool _hifzModeEnabled = false;
+  bool _hifzFirstWordHint = true;
+  bool _syncPageWithSurahAudio = true;
+  final Set<int> _revealedHifzGlobals = {};
 
   AyahModel? _selectedAyah;
   int? _bookmarkAyahNumber;
@@ -60,11 +67,13 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     super.initState();
     _initReader();
     _audioService.currentAyahPlaying.addListener(_onAudioAyahChanged);
+    _audioService.surahPlaybackProgress.addListener(_onSurahAudioProgress);
   }
 
   @override
   void dispose() {
     _audioService.currentAyahPlaying.removeListener(_onAudioAyahChanged);
+    _audioService.surahPlaybackProgress.removeListener(_onSurahAudioProgress);
     _pageController?.dispose();
     super.dispose();
   }
@@ -77,6 +86,9 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     _bookmarkAyahNumber = storage.bookmarkAyah;
     _bookmarkPageNumber = storage.bookmarkPage;
     _doublePageEnabled = storage.doublePageDesktopMushaf;
+    _tajweedEnabled = storage.tajweedColorsEnabled;
+    _hifzFirstWordHint = storage.hifzFirstWordHint;
+    _syncPageWithSurahAudio = storage.syncMushafPageWithSurahAudio;
     _syncMarkerSets(storage);
 
     int targetPage = widget.surah.startPage;
@@ -158,6 +170,33 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     }
   }
 
+  void _onSurahAudioProgress() {
+    if (!mounted || !_syncPageWithSurahAudio || !_isMushafPageView) return;
+    final playingSurah = _audioService.currentSurahPlaying.value;
+    if (playingSurah == null) return;
+    final surah = QuranData.allSurahs[(playingSurah - 1).clamp(0, 113)];
+    final startPage = surah.startPage;
+    final endPage = surah.number < 114
+        ? (QuranData.allSurahs[surah.number].startPage).clamp(startPage, 604)
+        : 604;
+    if (endPage <= startPage) {
+      if (_currentPage != startPage) _jumpToPage(startPage);
+      return;
+    }
+    final ratio = _audioService.surahPlaybackProgress.value.clamp(0.0, 1.0);
+    final targetPage =
+        (startPage + (ratio * (endPage - startPage)).floor()).clamp(startPage, endPage);
+    if (_isDoubleSpreadActive(context)) {
+      final right = _spreadRightPage(_currentPage);
+      final left = right < 604 ? right + 1 : right;
+      if (targetPage != right && targetPage != left) {
+        _jumpToPage(targetPage);
+      }
+    } else if (targetPage != _currentPage) {
+      _jumpToPage(targetPage);
+    }
+  }
+
   void _onPageChanged(int index) {
     final newPage = index + 1;
     setState(() {
@@ -230,6 +269,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
   void _onAyahSelected(AyahModel ayah) {
     setState(() {
+      if (_hifzModeEnabled && !_revealedHifzGlobals.contains(ayah.number)) {
+        _revealedHifzGlobals.add(ayah.number);
+        return;
+      }
       if (_selectedAyah?.numberInSurah == ayah.numberInSurah &&
           _selectedAyah?.surahNumber == ayah.surahNumber) {
         _selectedAyah = null;
@@ -237,6 +280,80 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
         _selectedAyah = ayah;
       }
     });
+  }
+
+  void _openTajweedLegendSheet() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'دليل ألوان التجويد التلقائي',
+              style: AppTypography.cairo(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: isDark ? AppColors.goldLight : AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ...TajweedParser.legend.map((meta) {
+              final color = meta.colorForBrightness(isDark);
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      margin: const EdgeInsets.only(top: 4),
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            meta.titleArabic,
+                            style: AppTypography.cairo(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: color,
+                            ),
+                          ),
+                          Text(
+                            meta.shortDesc,
+                            style: AppTypography.cairo(
+                              fontSize: 12,
+                              color: isDark ? Colors.white70 : AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
   }
 
   void _playRecitation(AyahModel ayah, {bool continuous = true}) {
@@ -626,6 +743,41 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                 },
               ),
               IconButton(
+                icon: Icon(
+                  _tajweedEnabled
+                      ? Icons.palette_rounded
+                      : Icons.palette_outlined,
+                  color: _tajweedEnabled ? Colors.amber : null,
+                ),
+                tooltip: _tajweedEnabled
+                    ? 'إيقاف ألوان التجويد'
+                    : 'تفعيل ألوان التجويد',
+                onPressed: () async {
+                  final next = !_tajweedEnabled;
+                  setState(() => _tajweedEnabled = next);
+                  final storage = await StorageService.getInstance();
+                  await storage.setTajweedColorsEnabled(next);
+                },
+              ),
+              IconButton(
+                icon: Icon(
+                  _hifzModeEnabled
+                      ? Icons.psychology_rounded
+                      : Icons.psychology_outlined,
+                  color: _hifzModeEnabled ? Colors.amber : null,
+                ),
+                tooltip: _hifzModeEnabled
+                    ? 'إغلاق وضع التسميع والحفظ'
+                    : 'وضع الحفظ والتسميع (إخفاء الآيات)',
+                onPressed: () {
+                  setState(() {
+                    _hifzModeEnabled = !_hifzModeEnabled;
+                    _revealedHifzGlobals.clear();
+                    _selectedAyah = null;
+                  });
+                },
+              ),
+              IconButton(
                 icon: const Icon(Icons.repeat_rounded),
                 tooltip: 'الحفظ والتكرار وتحميل التلاوة',
                 onPressed: _openHifzAndAudioDialog,
@@ -674,12 +826,40 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                   }
                 },
               ),
+              PopupMenuButton<String>(
+                tooltip: 'أدوات إضافية',
+                onSelected: (val) {
+                  if (val == 'legend') {
+                    _openTajweedLegendSheet();
+                  } else if (val == 'downloads') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AudioDownloadsScreen(),
+                      ),
+                    );
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'legend',
+                    child: Text('دليل ألوان التجويد', style: AppTypography.cairo()),
+                  ),
+                  PopupMenuItem(
+                    value: 'downloads',
+                    child: Text('مكتبة تنزيل التلاوات أوفلاين',
+                        style: AppTypography.cairo()),
+                  ),
+                ],
+              ),
             ],
           ),
           body: (_isLoading || _pageController == null)
               ? const Center(child: CircularProgressIndicator(color: AppColors.gold))
               : Column(
                   children: [
+                    if (_hifzModeEnabled && _isMushafPageView)
+                      _buildHifzToolbar(isDark),
                     Expanded(
                       child: Stack(
                         children: [
@@ -703,6 +883,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                                   bookmarkSurahNumber: _bookmarkSurahNumber,
                                   multiBookmarkedGlobalAyahs: _multiBookmarkGlobals,
                                   notedGlobalAyahs: _notedGlobals,
+                                  tajweedEnabled: _tajweedEnabled,
+                                  hifzModeEnabled: _hifzModeEnabled,
+                                  hifzFirstWordHint: _hifzFirstWordHint,
+                                  revealedHifzGlobals: _revealedHifzGlobals,
                                   onAyahSelected: _onAyahSelected,
                                   onNextPage: _goToNextPage,
                                   onPreviousPage: _goToPreviousPage,
@@ -754,6 +938,91 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     );
   }
 
+  Widget _buildHifzToolbar(bool isDark) {
+    final pageAyahs = Quran15LinesService.instance.getAyahsOnPage(_currentPage);
+    final total = pageAyahs.length;
+    final revealedCount = pageAyahs
+        .where((a) => _revealedHifzGlobals.contains(a.number))
+        .length;
+    final allRevealed = total > 0 && revealedCount >= total;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF152922) : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.45)),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.psychology_rounded,
+                  size: 18, color: AppColors.goldDark),
+              const SizedBox(width: 6),
+              Text(
+                'اضغط على الآية لكشفها • ${ArabicUtils.toArabicDigits(revealedCount)}/${ArabicUtils.toArabicDigits(total)}',
+                style: AppTypography.cairo(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? AppColors.goldLight : AppColors.primary,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FilterChip(
+                label: Text('أول كلمة تلميح',
+                    style: AppTypography.cairo(fontSize: 11)),
+                selected: _hifzFirstWordHint,
+                onSelected: (v) async {
+                  setState(() => _hifzFirstWordHint = v);
+                  final storage = await StorageService.getInstance();
+                  await storage.setHifzFirstWordHint(v);
+                },
+              ),
+              const SizedBox(width: 6),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    if (allRevealed) {
+                      for (final a in pageAyahs) {
+                        _revealedHifzGlobals.remove(a.number);
+                      }
+                    } else {
+                      for (final a in pageAyahs) {
+                        _revealedHifzGlobals.add(a.number);
+                      }
+                    }
+                  });
+                },
+                icon: Icon(
+                  allRevealed
+                      ? Icons.visibility_off_rounded
+                      : Icons.visibility_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  allRevealed ? 'إخفاء الكل' : 'كشف الصفحة',
+                  style: AppTypography.cairo(
+                      fontSize: 11.5, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDoublePageSpread(bool isDark) {
     final rightPage = _spreadRightPage(_currentPage);
     final leftPage = rightPage + 1 <= 604 ? rightPage + 1 : null;
@@ -779,6 +1048,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                       bookmarkSurahNumber: _bookmarkSurahNumber,
                       multiBookmarkedGlobalAyahs: _multiBookmarkGlobals,
                       notedGlobalAyahs: _notedGlobals,
+                      tajweedEnabled: _tajweedEnabled,
+                      hifzModeEnabled: _hifzModeEnabled,
+                      hifzFirstWordHint: _hifzFirstWordHint,
+                      revealedHifzGlobals: _revealedHifzGlobals,
                       onAyahSelected: _onAyahSelected,
                     ),
                   ),
@@ -809,6 +1082,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                             bookmarkSurahNumber: _bookmarkSurahNumber,
                             multiBookmarkedGlobalAyahs: _multiBookmarkGlobals,
                             notedGlobalAyahs: _notedGlobals,
+                            tajweedEnabled: _tajweedEnabled,
+                            hifzModeEnabled: _hifzModeEnabled,
+                            hifzFirstWordHint: _hifzFirstWordHint,
+                            revealedHifzGlobals: _revealedHifzGlobals,
                             onAyahSelected: _onAyahSelected,
                           )
                         : const SizedBox.shrink(),

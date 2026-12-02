@@ -1,6 +1,8 @@
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import '../../data/quran_data.dart';
 import 'audio_cache_helper.dart';
+import 'desktop_window_service.dart';
 import 'quran_15_lines_service.dart';
 import 'storage_service.dart';
 
@@ -11,6 +13,7 @@ class QuranAudioService {
   QuranAudioService._internal();
 
   static const String defaultReciterId = 'banna.egypt_radio';
+  static const String mujawwadCacheId = 'banna.mujawwad';
   static const String egyptianQuranRadioLiveUrl =
       'https://stream.radiojar.com/8s5u5tpdtwzuv';
 
@@ -29,7 +32,10 @@ class QuranAudioService {
   final ValueNotifier<int?> rangeStartAyah = ValueNotifier<int?>(null);
   final ValueNotifier<int?> rangeEndAyah = ValueNotifier<int?>(null);
   final ValueNotifier<double> playbackSpeed = ValueNotifier<double>(1.0);
+  final ValueNotifier<double> surahPlaybackProgress = ValueNotifier<double>(0.0);
 
+  Duration _currentTrackDuration = Duration.zero;
+  final Set<String> _prefetchInFlight = {};
   String selectedReciter = defaultReciterId;
   bool _manualStop = false;
 
@@ -49,6 +55,17 @@ class QuranAudioService {
       isPlaying.value = (state == PlayerState.playing);
       isPaused.value = (state == PlayerState.paused);
     });
+    p.onDurationChanged.listen((d) {
+      _currentTrackDuration = d;
+    });
+    p.onPositionChanged.listen((pos) {
+      if (currentSurahPlaying.value != null &&
+          _currentTrackDuration.inMilliseconds > 0) {
+        final ratio = (pos.inMilliseconds / _currentTrackDuration.inMilliseconds)
+            .clamp(0.0, 1.0);
+        surahPlaybackProgress.value = ratio;
+      }
+    });
     p.onPlayerComplete.listen((_) => _handleAyahCompleted());
     _player = p;
     return p;
@@ -67,6 +84,52 @@ class QuranAudioService {
     } else {
       selectedReciter = defaultReciterId;
     }
+    DesktopWindowService.onMediaCommand = handleMediaCommand;
+  }
+
+  Future<void> handleMediaCommand(String command) async {
+    switch (command) {
+      case 'playPause':
+        if (isPlaying.value) {
+          await pause();
+        } else if (isPaused.value) {
+          await resume();
+        }
+        break;
+      case 'play':
+        if (isPaused.value) await resume();
+        break;
+      case 'pause':
+        if (isPlaying.value) await pause();
+        break;
+      case 'stop':
+        await stop();
+        break;
+      case 'next':
+        await playNextAyah();
+        break;
+      case 'previous':
+        await playPreviousAyah();
+        break;
+    }
+  }
+
+  void _syncDesktopWindowTitle() {
+    if (activeStreamTitle.value != null) {
+      DesktopWindowService.setWindowTitle(
+          'سَكِينة • ${activeStreamTitle.value!}');
+      return;
+    }
+    final g = currentAyahPlaying.value;
+    if (g != null) {
+      final ref = Quran15LinesService.getSurahAndAyahFromGlobal(g);
+      final surah = QuranData.allSurahs[(ref.surahNumber - 1).clamp(0, 113)];
+      final reciterName = availableReciters[selectedReciter] ?? '';
+      DesktopWindowService.setWindowTitle(
+          'سَكِينة • سورة ${surah.name} (${ref.ayahNumberInSurah}) - $reciterName');
+      return;
+    }
+    DesktopWindowService.setWindowTitle('سَكِينة - Sakeenah');
   }
 
   Future<void> setReciter(String reciter) async {
@@ -139,11 +202,24 @@ class QuranAudioService {
       clearRangeLoop();
       isLiveRadioPlaying.value = false;
       currentSurahPlaying.value = surahNumber;
+      _currentTrackDuration = Duration.zero;
+      surahPlaybackProgress.value = 0.0;
       activeStreamTitle.value =
           'سورة $surahName • الشيخ محمود علي البنا (المصحف المجود - الإذاعة المصرية)';
       isPaused.value = false;
+      _syncDesktopWindowTitle();
 
       await player.setPlaybackRate(playbackSpeed.value);
+      if (!kIsWeb) {
+        final cached = await AudioCacheHelper.getCachedSurahFilePath(
+          mujawwadCacheId,
+          surahNumber,
+        );
+        if (cached != null) {
+          await player.play(DeviceFileSource(cached));
+          return;
+        }
+      }
       await player.play(UrlSource(buildSurahEgyptianRadioUrl(surahNumber)));
     } catch (e) {
       debugPrint('Surah Egyptian Radio playback error: $e');
@@ -164,10 +240,13 @@ class QuranAudioService {
 
       currentAyahPlaying.value = null;
       currentSurahPlaying.value = null;
+      _currentTrackDuration = Duration.zero;
+      surahPlaybackProgress.value = 0.0;
       clearRangeLoop();
       isLiveRadioPlaying.value = true;
       activeStreamTitle.value = 'إذاعة القرآن الكريم من القاهرة • بث مباشر';
       isPaused.value = false;
+      _syncDesktopWindowTitle();
 
       await player.setPlaybackRate(1.0);
       await player.play(UrlSource(egyptianQuranRadioLiveUrl));
@@ -224,7 +303,10 @@ class QuranAudioService {
 
       currentAyahPlaying.value = globalAyahNumber.clamp(1, 6236);
       currentAyahRepeatIndex.value = 1;
+      _currentTrackDuration = Duration.zero;
+      surahPlaybackProgress.value = 0.0;
       isPaused.value = false;
+      _syncDesktopWindowTitle();
 
       await player.setPlaybackRate(playbackSpeed.value);
 
@@ -233,6 +315,9 @@ class QuranAudioService {
           selectedReciter,
           currentAyahPlaying.value!,
         );
+        if (isContinuousMode.value) {
+          _prefetchUpcomingAyahs(currentAyahPlaying.value!);
+        }
         if (cachedPath != null) {
           await player.play(DeviceFileSource(cachedPath));
           return;
@@ -246,6 +331,23 @@ class QuranAudioService {
       isPlaying.value = false;
       isPaused.value = false;
       currentAyahPlaying.value = null;
+      _syncDesktopWindowTitle();
+    }
+  }
+
+  void _prefetchUpcomingAyahs(int currentGlobal) {
+    if (kIsWeb) return;
+    final reciter = selectedReciter;
+    for (int offset = 1; offset <= 2; offset++) {
+      final target = currentGlobal + offset;
+      if (target > 6236) break;
+      final key = '${reciter}_$target';
+      if (!_prefetchInFlight.add(key)) continue;
+      AudioCacheHelper.downloadAyahToCache(
+        reciter,
+        target,
+        buildAyahUrl(target),
+      ).whenComplete(() => _prefetchInFlight.remove(key));
     }
   }
 
@@ -255,8 +357,10 @@ class QuranAudioService {
       currentSurahPlaying.value = null;
       activeStreamTitle.value = null;
       isLiveRadioPlaying.value = false;
+      surahPlaybackProgress.value = 0.0;
       isPlaying.value = false;
       isPaused.value = false;
+      _syncDesktopWindowTitle();
       return;
     }
 
@@ -264,6 +368,7 @@ class QuranAudioService {
     if (active == null) {
       isPlaying.value = false;
       isPaused.value = false;
+      _syncDesktopWindowTitle();
       return;
     }
 
@@ -277,6 +382,7 @@ class QuranAudioService {
       isPlaying.value = false;
       isPaused.value = false;
       currentAyahPlaying.value = null;
+      _syncDesktopWindowTitle();
       return;
     }
 
@@ -361,8 +467,41 @@ class QuranAudioService {
     currentSurahPlaying.value = null;
     activeStreamTitle.value = null;
     isLiveRadioPlaying.value = false;
+    _currentTrackDuration = Duration.zero;
+    surahPlaybackProgress.value = 0.0;
     isPlaying.value = false;
     isPaused.value = false;
+    _syncDesktopWindowTitle();
+  }
+
+  Future<bool> isSurahMujawwadCached(int surahNumber) async {
+    if (kIsWeb) return false;
+    return await AudioCacheHelper.getCachedSurahFilePath(
+          mujawwadCacheId,
+          surahNumber,
+        ) !=
+        null;
+  }
+
+  Future<bool> downloadSurahMujawwad(int surahNumber) async {
+    if (kIsWeb) return false;
+    return AudioCacheHelper.downloadSurahFileToCache(
+      mujawwadCacheId,
+      surahNumber,
+      buildSurahEgyptianRadioUrl(surahNumber),
+    );
+  }
+
+  Future<({int filesCount, int totalBytes})> getAudioCacheStats([
+    String? reciter,
+  ]) async {
+    if (kIsWeb) return (filesCount: 0, totalBytes: 0);
+    return AudioCacheHelper.getCacheStats(reciter);
+  }
+
+  Future<void> clearAudioCache([String? reciter]) async {
+    if (kIsWeb) return;
+    await AudioCacheHelper.clearCache(reciter);
   }
 
   Future<int> getCachedSurahAyahCount(int surahNumber, int totalAyahs) async {

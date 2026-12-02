@@ -17,6 +17,7 @@ import '../../models/location_model.dart';
 import '../khatmah/khatmah_screen.dart';
 import '../prayers/widgets/country_city_picker_dialog.dart';
 import '../widgets/update_dialog.dart';
+import 'audio_downloads_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Function(bool isDark)? onThemeChanged;
@@ -36,8 +37,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _athanSoundEnabled = true;
   bool _minimizeToTray = true;
   bool _doublePageDesktop = true;
+  bool _tajweedColorsEnabled = false;
+  bool _syncPageWithSurahAudio = true;
   int _calculationMethodOverride = 0;
-  String _selectedReciter = 'ar.alafasy';
+  String _selectedReciter = QuranAudioService.defaultReciterId;
   LocationModel _currentLocation = LocationsData.allLocations.first;
   bool _autoCheckUpdates = true;
   bool _isCheckingUpdate = false;
@@ -85,6 +88,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _athanSoundEnabled = storage.athanSoundEnabled;
       _minimizeToTray = storage.minimizeToTrayOnClose;
       _doublePageDesktop = storage.doublePageDesktopMushaf;
+      _tajweedColorsEnabled = storage.tajweedColorsEnabled;
+      _syncPageWithSurahAudio = storage.syncMushafPageWithSurahAudio;
       _calculationMethodOverride = methodOverride;
       _selectedReciter = QuranAudioService().selectedReciter;
       _currentLocation = resolvedLoc;
@@ -305,6 +310,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const Divider(height: 1),
                     SwitchListTile(
+                      secondary: const Icon(Icons.palette_rounded, color: AppColors.primary),
+                      title: Text('ألوان التجويد في المصحف الشريف', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('تلوين القلقلة والمدود والغنة والإقلاب تلقائياً', style: AppTypography.cairo(fontSize: 12)),
+                      value: _tajweedColorsEnabled,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (val) async {
+                        setState(() => _tajweedColorsEnabled = val);
+                        final storage = await StorageService.getInstance();
+                        await storage.setTajweedColorsEnabled(val);
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.auto_stories_outlined, color: AppColors.primary),
+                      title: Text('مزامنة تقليب المصحف مع التلاوة الكاملة', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('انتقال تلقائي بين صفحات السورة أثناء استماع المجوّد', style: AppTypography.cairo(fontSize: 12)),
+                      value: _syncPageWithSurahAudio,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (val) async {
+                        setState(() => _syncPageWithSurahAudio = val);
+                        final storage = await StorageService.getInstance();
+                        await storage.setSyncMushafPageWithSurahAudio(val);
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
                       secondary: const Icon(Icons.dock_rounded, color: AppColors.primary),
                       title: Text('التصغير لشريط النظام (Tray) عند الإغلاق', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
                       subtitle: Text('يبقي البرنامج في الخلفية لتنبيهات الأذان والأذكار على ويندوز', style: AppTypography.cairo(fontSize: 12)),
@@ -421,6 +452,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             await QuranAudioService().setReciter(val);
                           }
                         },
+                      ),
+                      const Divider(height: 24),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.download_for_offline_rounded,
+                            color: AppColors.primary),
+                        title: Text('مكتبة تنزيل التلاوات أوفلاين',
+                            style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                        subtitle: Text(
+                          'تنزيل السور أو الأجزاء بصوت القارئ النشط وإدارة المساحة',
+                          style: AppTypography.cairo(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const AudioDownloadsScreen(),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -728,7 +778,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   children: [
                     Text(
-                      'تطبيق سَكينة • الإصدار النوعي ٢.٠',
+                      'تطبيق سَكينة • الإصدار النوعي ٣.٠',
                       style: AppTypography.amiri(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,

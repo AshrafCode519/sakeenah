@@ -18,6 +18,7 @@ class DesktopWindowService {
   static final ValueNotifier<int> navigationRefreshTick = ValueNotifier<int>(0);
   static final ValueNotifier<AppUpdateInfo?> availableUpdate =
       ValueNotifier<AppUpdateInfo?>(null);
+  static void Function(String command)? onMediaCommand;
 
   static bool _initialized = false;
 
@@ -33,6 +34,12 @@ class DesktopWindowService {
             if (maxVal is bool) {
               isMaximized.value = maxVal;
             }
+          }
+        } else if (call.method == 'onMediaCommand') {
+          final args = call.arguments;
+          final cmd = args is Map ? args['command'] : null;
+          if (cmd is String && cmd.isNotEmpty) {
+            onMediaCommand?.call(cmd);
           }
         }
       });
@@ -99,6 +106,15 @@ class DesktopWindowService {
     if (!supportsCustomTitleBar) return;
     try {
       await _channel.invokeMethod<bool>('setDarkMode', {'isDark': isDark});
+    } on MissingPluginException {
+      // Ignored in headless tests.
+    } catch (_) {}
+  }
+
+  static Future<void> setWindowTitle(String title) async {
+    if (!supportsCustomTitleBar) return;
+    try {
+      await _channel.invokeMethod<bool>('setWindowTitle', {'title': title});
     } on MissingPluginException {
       // Ignored in headless tests.
     } catch (_) {}

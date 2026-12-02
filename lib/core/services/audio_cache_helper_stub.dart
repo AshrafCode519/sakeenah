@@ -17,4 +17,24 @@ class AudioCacheHelper {
     List<int> globalAyahNumbers,
   ) async =>
       0;
+
+  static Future<String?> getCachedSurahFilePath(
+    String reciter,
+    int surahNumber,
+  ) async =>
+      null;
+
+  static Future<bool> downloadSurahFileToCache(
+    String reciter,
+    int surahNumber,
+    String url,
+  ) async =>
+      false;
+
+  static Future<({int filesCount, int totalBytes})> getCacheStats([
+    String? reciter,
+  ]) async =>
+      (filesCount: 0, totalBytes: 0);
+
+  static Future<void> clearCache([String? reciter]) async {}
 }

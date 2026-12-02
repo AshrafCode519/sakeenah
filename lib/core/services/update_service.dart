@@ -6,8 +6,8 @@ import 'platform_updater.dart';
 import 'storage_service.dart';
 
 class UpdateService {
-  static const String currentVersion = '2.2.0';
-  static const int currentBuildNumber = 5;
+  static const String currentVersion = '3.0.0';
+  static const int currentBuildNumber = 6;
   static const String githubOwner = 'AshrafCode519';
   static const String githubRepo = 'sakeenah';
   static const Duration autoCheckInterval = Duration(hours: 12);

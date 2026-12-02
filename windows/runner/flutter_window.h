@@ -52,6 +52,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
   NOTIFYICONDATAW tray_nid_{};
+  std::wstring tray_next_prayer_line_;
   bool tray_icon_added_ = false;
   bool minimize_to_tray_ = true;
   bool force_close_ = false;

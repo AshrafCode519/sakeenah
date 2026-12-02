@@ -36,11 +36,53 @@ class SystemNotificationService {
   void attach() {
     _activeSubscribers++;
     syncDesktopTrayBehavior();
+    syncNextPrayerTrayStatus();
     scheduleUpcomingPrayerAlarms();
     _schedulerTimer ??= Timer.periodic(
       const Duration(seconds: 30),
       (_) => checkAndDispatchDueNotifications(),
     );
+  }
+
+  Future<void> syncNextPrayerTrayStatus({
+    DateTime? nowOverride,
+    List<PrayerTimeItem>? prayersOverride,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      final storage = await StorageService.getInstance();
+      final baseLoc = storage.getCustomLocation() ??
+          LocationsData.getLocation(
+            storage.selectedCountry,
+            storage.selectedCity,
+            storage.selectedGovernorate,
+          );
+      final loc = PrayerTimesService.applyMethodOverride(
+        baseLoc,
+        storage.prayerCalculationMethodOverride,
+      );
+      final prayers = prayersOverride ??
+          await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
+      if (prayers.isEmpty) return;
+      final now = nowOverride ?? DateTime.now();
+      final marked =
+          PrayerTimesService.markNextPrayer(prayers, referenceTime: now);
+      final next = marked.firstWhere(
+        (p) => p.isNext,
+        orElse: () => marked.first,
+      );
+      final remaining = PrayerTimesService.timeUntilNextPrayer(next, now);
+      final hours = remaining.inHours.toString().padLeft(2, '0');
+      final mins = (remaining.inMinutes % 60).toString().padLeft(2, '0');
+      final countdown = ArabicUtils.toArabicDigits('$hours:$mins');
+      final timeStr = ArabicUtils.toArabicDigits(next.formattedTime);
+
+      await PlatformNotifier.updateTrayStatus(
+        tooltip: 'سَكِينة • ${next.nameArabic} بعد $countdown ($timeStr)',
+        nextPrayerLine:
+            'الصلاة القادمة: ${next.nameArabic} ($timeStr • بعد $countdown)',
+      );
+    } catch (_) {}
   }
 
   Future<void> syncDesktopTrayBehavior() async {
@@ -191,6 +233,10 @@ class SystemNotificationService {
         );
         final prayers = prayersOverride ??
             await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
+        await syncNextPrayerTrayStatus(
+          nowOverride: now,
+          prayersOverride: prayers,
+        );
         final dateKey = DateFormat('yyyy-MM-dd', 'en').format(now);
 
         for (int i = 0; i < prayers.length; i++) {
