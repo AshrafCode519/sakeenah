@@ -160,12 +160,16 @@ class IslamicHeaderCard extends StatelessWidget {
                             children: [
                               const Icon(Icons.auto_awesome, color: AppColors.gold, size: 16),
                               const SizedBox(width: 6),
-                              Text(
-                                'آية اليوم وتدبّرها',
-                                style: AppTypography.cairo(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.goldLight,
+                              Flexible(
+                                child: Text(
+                                  'آية اليوم وتدبّرها',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.cairo(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.goldLight,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 6),

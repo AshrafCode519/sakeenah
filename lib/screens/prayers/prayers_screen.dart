@@ -546,12 +546,16 @@ class _PrayersScreenState extends State<PrayersScreen> {
                           children: [
                             const Icon(Icons.explore_rounded, color: AppColors.gold, size: 24),
                             const SizedBox(width: 8),
-                            Text(
-                              'بوصلة اتجاه القبلة',
-                              style: AppTypography.cairo(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? AppColors.goldLight : AppColors.primary,
+                            Flexible(
+                              child: Text(
+                                'بوصلة اتجاه القبلة',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.cairo(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? AppColors.goldLight : AppColors.primary,
+                                ),
                               ),
                             ),
                           ],
@@ -670,12 +674,16 @@ class _PrayersScreenState extends State<PrayersScreen> {
                             children: [
                               const Icon(Icons.nights_stay_rounded, color: AppColors.gold),
                               const SizedBox(width: 8),
-                              Text(
-                                'أوقات قيام الليل الشرعية',
-                                style: AppTypography.cairo(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? AppColors.goldLight : AppColors.primary,
+                              Expanded(
+                                child: Text(
+                                  'أوقات قيام الليل الشرعية',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.cairo(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? AppColors.goldLight : AppColors.primary,
+                                  ),
                                 ),
                               ),
                             ],

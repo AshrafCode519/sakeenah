@@ -243,7 +243,20 @@ void main() {
 
     testWidgets('HomeScreen fits 360px cleanly without overflows', (tester) async {
       await pump360(tester, const HomeScreen());
-      expect(find.textContaining('الإذاعة المصرية'), findsOneWidget);
+      final radioFinder = find.textContaining('الإذاعة المصرية');
+      final verticalScrollable = find.byWidgetPredicate(
+        (w) =>
+            w is Scrollable &&
+            (w.axisDirection == AxisDirection.down ||
+                w.axisDirection == AxisDirection.up),
+      );
+      await tester.scrollUntilVisible(
+        radioFinder,
+        300,
+        scrollable: verticalScrollable.first,
+      );
+      await tester.pumpAndSettle();
+      expect(radioFinder, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -254,13 +267,26 @@ void main() {
       await tester.ensureVisible(sajdahTab);
       await tester.tap(sajdahTab);
       await tester.pumpAndSettle();
-      expect(find.textContaining('الأعراف'), findsOneWidget);
+      expect(find.textContaining(QuranData.allSurahs[6].name), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('PrayersScreen renders Fiqh chips, Hijri offset, and dropdown cleanly at 360px', (tester) async {
       await pump360(tester, const PrayersScreen());
-      expect(find.text('مذهب حساب وقت العصر:'), findsOneWidget);
+      final asrFinder = find.text('مذهب حساب وقت العصر:');
+      final verticalScrollable = find.byWidgetPredicate(
+        (w) =>
+            w is Scrollable &&
+            (w.axisDirection == AxisDirection.down ||
+                w.axisDirection == AxisDirection.up),
+      );
+      await tester.scrollUntilVisible(
+        asrFinder,
+        300,
+        scrollable: verticalScrollable.first,
+      );
+      await tester.pumpAndSettle();
+      expect(asrFinder, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
