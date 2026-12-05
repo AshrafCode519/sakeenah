@@ -294,6 +294,12 @@ class UpdateService {
     return PlatformUpdater.openDownloadedFile(filePath);
   }
 
+  /// Android: "started", "permission_required" or "failed".
+  static Future<String> installAndroidUpdate(String filePath) {
+    if (kIsWeb) return Future.value('failed');
+    return PlatformUpdater.installAndroidPackage(filePath);
+  }
+
   static Future<bool> openContainingFolder(String filePath) {
     return PlatformUpdater.openContainingFolder(filePath);
   }

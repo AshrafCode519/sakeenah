@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/services/audio_download_manager.dart';
 import '../../core/services/audio_service.dart';
 import '../../core/services/quran_15_lines_service.dart';
 import '../../core/theme/app_colors.dart';
@@ -24,26 +25,66 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
   final Map<int, int> _cachedSurahAyahs = {};
   final Set<int> _cachedMujawwadSurahs = {};
 
-  bool _isBatchDownloading = false;
-  bool _cancelRequested = false;
-  String _batchLabel = '';
-  int _batchDone = 0;
-  int _batchTotal = 0;
+  /// Downloads run in [AudioDownloadManager], so they keep going after this
+  /// screen closes; the screen only shows their progress.
+  final AudioDownloadManager _downloads = AudioDownloadManager.instance;
   int _statsSeq = 0;
 
   @override
   void initState() {
     super.initState();
     _selectedReciter = _audio.selectedReciter;
+    _downloads.current.addListener(_onDownloadsChanged);
+    _downloads.queue.addListener(_onDownloadsChanged);
+    _downloads.lastResult.addListener(_onDownloadFinished);
     _refreshStats();
   }
 
   @override
   void dispose() {
-    _cancelRequested = true;
+    _downloads.current.removeListener(_onDownloadsChanged);
+    _downloads.queue.removeListener(_onDownloadsChanged);
+    _downloads.lastResult.removeListener(_onDownloadFinished);
     _statsSeq++;
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onDownloadsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onDownloadFinished() {
+    if (mounted) _refreshStats();
+  }
+
+  bool _isQueued(AudioDownloadKind kind, int surahNumber) {
+    bool matches(AudioDownloadJob j) =>
+        j.kind == kind &&
+        j.coversSurah(surahNumber) &&
+        (kind == AudioDownloadKind.mujawwad || j.reciter == _selectedReciter);
+    final running = _downloads.runningJob;
+    return (running != null && matches(running)) ||
+        _downloads.queue.value.any(matches);
+  }
+
+  String _progressText(AudioDownloadProgress p, int waiting) {
+    final b = StringBuffer('جاري تنزيل: ${p.job.label} ');
+    if (p.job.kind == AudioDownloadKind.mujawwad) {
+      b.write(p.total > 0
+          ? '(${_formatSize(p.done)} / ${_formatSize(p.total)})'
+          : '(${_formatSize(p.done)})');
+    } else {
+      b.write(
+          '(${ArabicUtils.toArabicDigits(p.done)} / ${ArabicUtils.toArabicDigits(p.total)})');
+      if (p.failed > 0) {
+        b.write(' • تعذّر ${ArabicUtils.toArabicDigits(p.failed)}');
+      }
+    }
+    if (waiting > 0) {
+      b.write(' • في الانتظار: ${ArabicUtils.toArabicDigits(waiting)}');
+    }
+    return b.toString();
   }
 
   Future<void> _refreshStats() async {
@@ -84,63 +125,20 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
     return '${mb.toStringAsFixed(1)} م.ب';
   }
 
-  Future<void> _downloadSurahsBatch(String label, List<SurahModel> list) async {
-    if (_isBatchDownloading || list.isEmpty) return;
-    final totalAyahs =
-        list.fold<int>(0, (sum, s) => sum + s.numberOfAyahs);
-    setState(() {
-      _isBatchDownloading = true;
-      _cancelRequested = false;
-      _batchLabel = label;
-      _batchDone = 0;
-      _batchTotal = totalAyahs;
-    });
-
-    int completedBase = 0;
-    for (final surah in list) {
-      if (_cancelRequested) break;
-      await _audio.downloadSurahAudio(
-        surahNumber: surah.number,
-        totalAyahs: surah.numberOfAyahs,
-        isCancelled: () => _cancelRequested,
-        onProgress: (done, _) {
-          if (mounted) {
-            setState(() => _batchDone = completedBase + done);
-          }
-        },
-      );
-      completedBase += surah.numberOfAyahs;
-      if (mounted) {
-        final c = await _audio.getCachedSurahAyahCount(
-            surah.number, surah.numberOfAyahs);
-        setState(() => _cachedSurahAyahs[surah.number] = c);
-      }
-    }
-
-    if (!mounted) return;
-    setState(() => _isBatchDownloading = false);
-    await _refreshStats();
+  void _downloadSurahsBatch(String label, List<SurahModel> list) {
+    if (list.isEmpty) return;
+    _downloads.enqueueSurahAyahs(
+      label: label,
+      reciter: _selectedReciter,
+      surahNumbers: [for (final s in list) s.number],
+    );
   }
 
-  Future<void> _downloadSingleMujawwad(SurahModel surah) async {
-    if (_isBatchDownloading) return;
-    setState(() {
-      _isBatchDownloading = true;
-      _cancelRequested = false;
-      _batchLabel = 'المجوّد الإذاعي • سورة ${surah.name}';
-      _batchDone = 0;
-      _batchTotal = 1;
-    });
-    final ok = await _audio.downloadSurahMujawwad(
-      surah.number,
-      isCancelled: () => _cancelRequested,
+  void _downloadSingleMujawwad(SurahModel surah) {
+    _downloads.enqueueMujawwad(
+      label: 'المجوّد الإذاعي • سورة ${surah.name}',
+      surahNumber: surah.number,
     );
-    if (!mounted) return;
-    setState(() {
-      _isBatchDownloading = false;
-      if (ok) _cachedMujawwadSurahs.add(surah.number);
-    });
-    await _refreshStats();
   }
 
   Future<void> _clearAllCache() async {
@@ -175,6 +173,9 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final progress = _downloads.current.value;
+    final waiting = _downloads.queue.value.length;
+    final busy = _downloads.isBusy;
     final normQ = ArabicUtils.normalizeArabic(_searchQuery);
     final surahs = QuranData.allSurahs.where((s) {
       if (normQ.isEmpty) return true;
@@ -240,8 +241,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                         ),
                         if (_cachedFiles > 0)
                           TextButton.icon(
-                            onPressed:
-                                _isBatchDownloading ? null : _clearAllCache,
+                            onPressed: busy ? null : _clearAllCache,
                             icon: const Icon(Icons.delete_outline_rounded,
                                 color: Colors.amberAccent, size: 18),
                             label: Text(
@@ -285,16 +285,23 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                                 ),
                               ))
                           .toList(),
-                      onChanged: _isBatchDownloading
-                          ? null
-                          : (val) async {
-                              if (val == null) return;
-                              await _audio.setReciter(val);
-                              if (!mounted) return;
-                              setState(() => _selectedReciter = val);
-                              await _refreshStats();
-                            },
+                      // A queued job keeps the reciter it was queued with,
+                      // so switching here never mixes reciters.
+                      onChanged: (val) async {
+                        if (val == null) return;
+                        await _audio.setReciter(val);
+                        if (!mounted) return;
+                        setState(() => _selectedReciter = val);
+                        await _refreshStats();
+                      },
                     ),
+                    if (QuranAudioService.reciterQualityNotes[_selectedReciter] case final note?) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        note,
+                        style: AppTypography.cairo(fontSize: 11.5, color: Colors.white70),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
@@ -302,7 +309,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                       children: [
                         _QuickBatchButton(
                           label: 'جزء عمّ (٧٨–١١٤)',
-                          enabled: !_isBatchDownloading,
+                          enabled: true,
                           onTap: () => _downloadSurahsBatch(
                             'جزء عمّ (السور ٧٨–١١٤)',
                             QuranData.allSurahs
@@ -312,7 +319,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                         ),
                         _QuickBatchButton(
                           label: 'جزء تبارك (٦٧–٧٧)',
-                          enabled: !_isBatchDownloading,
+                          enabled: true,
                           onTap: () => _downloadSurahsBatch(
                             'جزء تبارك (السور ٦٧–٧٧)',
                             QuranData.allSurahs
@@ -322,7 +329,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                         ),
                         _QuickBatchButton(
                           label: 'السور المختارة (الكهف، يس، الرحمن، الملك)',
-                          enabled: !_isBatchDownloading,
+                          enabled: true,
                           onTap: () => _downloadSurahsBatch(
                             'السور المختارة',
                             QuranData.allSurahs
@@ -333,22 +340,21 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                         ),
                       ],
                     ),
-                    if (_isBatchDownloading) ...[
+                    if (progress != null) ...[
                       const SizedBox(height: 12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
                             child: Text(
-                              'جاري تنزيل: $_batchLabel (${ArabicUtils.toArabicDigits(_batchDone)} / ${ArabicUtils.toArabicDigits(_batchTotal)})',
+                              _progressText(progress, waiting),
                               style: AppTypography.cairo(
                                   color: Colors.white, fontSize: 12),
                             ),
                           ),
                           TextButton(
-                            onPressed: () =>
-                                setState(() => _cancelRequested = true),
-                            child: Text('إيقاف',
+                            onPressed: _downloads.cancelAll,
+                            child: Text(waiting > 0 ? 'إيقاف الكل' : 'إيقاف',
                                 style: AppTypography.cairo(
                                     color: Colors.redAccent,
                                     fontWeight: FontWeight.bold)),
@@ -356,9 +362,16 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                         ],
                       ),
                       LinearProgressIndicator(
-                        value: _batchTotal > 0 ? _batchDone / _batchTotal : null,
+                        value: progress.fraction,
                         color: AppColors.gold,
                         backgroundColor: Colors.white24,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'يستمر التنزيل في الخلفية حتى لو غادرت هذه الشاشة، '
+                        'وتُعاد محاولة الملفات المتعثرة تلقائياً.',
+                        style: AppTypography.cairo(
+                            color: Colors.white60, fontSize: 10.5),
                       ),
                     ],
                   ],
@@ -402,6 +415,10 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                     final fullDone = ayahsDone >= s.numberOfAyahs;
                     final mujawwadDone =
                         _cachedMujawwadSurahs.contains(s.number);
+                    final ayahsQueued =
+                        _isQueued(AudioDownloadKind.ayahs, s.number);
+                    final mujawwadQueued =
+                        _isQueued(AudioDownloadKind.mujawwad, s.number);
 
                     return Card(
                       shape: RoundedRectangleBorder(
@@ -457,7 +474,7 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                               ),
                             ),
                             OutlinedButton(
-                              onPressed: (_isBatchDownloading || mujawwadDone)
+                              onPressed: (mujawwadQueued || mujawwadDone)
                                   ? null
                                   : () => _downloadSingleMujawwad(s),
                               style: OutlinedButton.styleFrom(
@@ -468,7 +485,11 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                                         AppColors.gold.withValues(alpha: 0.45)),
                               ),
                               child: Text(
-                                mujawwadDone ? 'المجوّد ✓' : 'المجوّد',
+                                mujawwadDone
+                                    ? 'المجوّد ✓'
+                                    : mujawwadQueued
+                                        ? 'المجوّد…'
+                                        : 'المجوّد',
                                 style: AppTypography.cairo(fontSize: 11),
                               ),
                             ),
@@ -476,16 +497,20 @@ class _AudioDownloadsScreenState extends State<AudioDownloadsScreen> {
                             IconButton(
                               tooltip: fullDone
                                   ? 'السورة مكتملة أوفلاين'
-                                  : 'تحميل آيات السورة',
+                                  : ayahsQueued
+                                      ? 'في قائمة التنزيل'
+                                      : 'تحميل آيات السورة',
                               icon: Icon(
                                 fullDone
                                     ? Icons.check_circle_rounded
-                                    : Icons.download_for_offline_rounded,
+                                    : ayahsQueued
+                                        ? Icons.downloading_rounded
+                                        : Icons.download_for_offline_rounded,
                                 color: fullDone
                                     ? AppColors.success
                                     : AppColors.primary,
                               ),
-                              onPressed: (_isBatchDownloading || fullDone)
+                              onPressed: (ayahsQueued || fullDone)
                                   ? null
                                   : () => _downloadSurahsBatch(
                                         'سورة ${s.name}',

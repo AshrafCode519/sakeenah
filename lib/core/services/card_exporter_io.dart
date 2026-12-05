@@ -9,30 +9,18 @@ class CardExporter {
     final safeName = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
 
     if (Platform.isAndroid) {
+      // Android 10+: the gallery (Pictures/Sakeenah). Older versions: the
+      // system "save as" dialog. There is no fallback into the app's private
+      // folder, where the user could never find the card: null means it was
+      // not saved (or the dialog was cancelled).
       try {
-        final savedUri = await _platformChannel.invokeMethod<String>(
+        final saved = await _platformChannel.invokeMethod<String>(
           'saveImageToGallery',
           {'bytes': bytes, 'fileName': safeName},
         );
-        if (savedUri != null && savedUri.isNotEmpty) {
-          return savedUri;
-        }
-      } on MissingPluginException {
-        // Test fallback below.
+        if (saved != null && saved.isNotEmpty) return saved;
       } catch (_) {}
-
-      try {
-        final dirs = await _platformChannel
-            .invokeMapMethod<String, String>('getStoragePaths');
-        final filesDir = dirs?['filesDir'];
-        if (filesDir != null && filesDir.isNotEmpty) {
-          final picDir = Directory('$filesDir${Platform.pathSeparator}Pictures');
-          if (!await picDir.exists()) await picDir.create(recursive: true);
-          final file = File('${picDir.path}${Platform.pathSeparator}$safeName');
-          await file.writeAsBytes(bytes, flush: true);
-          return file.path;
-        }
-      } catch (_) {}
+      return null;
     }
 
     try {

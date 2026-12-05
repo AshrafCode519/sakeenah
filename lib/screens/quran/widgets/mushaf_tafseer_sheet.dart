@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +32,12 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
   late final TextEditingController _noteController;
   bool _noteSaved = false;
 
+  /// The note text as last stored, to tell whether there is anything unsaved.
+  String _storedNote = '';
+  bool _userEditedNote = false;
+  Timer? _autosaveTimer;
+  static const Duration _autosaveDelay = Duration(milliseconds: 800);
+
   @override
   void initState() {
     super.initState();
@@ -41,8 +48,35 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
 
   @override
   void dispose() {
+    _autosaveTimer?.cancel();
+    // Closing the sheet by swiping or tapping outside must not lose the note.
+    _persistNoteIfChanged();
     _noteController.dispose();
     super.dispose();
+  }
+
+  bool get _hasUnsavedNote =>
+      _userEditedNote && _noteController.text.trim() != _storedNote.trim();
+
+  /// Writes the note if it differs from what is stored. The storage update is
+  /// applied in memory before this returns, so the reader sees it at once.
+  Future<void> _persistNoteIfChanged() async {
+    if (!_hasUnsavedNote) return;
+    final text = _noteController.text;
+    _storedNote = text.trim();
+    final storage = await StorageService.getInstance();
+    await storage.saveAyahNote(widget.ayah.number, text);
+  }
+
+  void _onNoteChanged(String _) {
+    _userEditedNote = true;
+    if (_noteSaved) setState(() => _noteSaved = false);
+    _autosaveTimer?.cancel();
+    _autosaveTimer = Timer(_autosaveDelay, () async {
+      if (!_hasUnsavedNote) return;
+      await _persistNoteIfChanged();
+      if (mounted) setState(() => _noteSaved = true);
+    });
   }
 
   void _loadTafseerForEdition(String edition) {
@@ -71,12 +105,17 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
   Future<void> _loadNote() async {
     final storage = await StorageService.getInstance();
     final existing = storage.getAyahNote(widget.ayah.number);
-    if (existing != null && mounted) {
+    if (existing != null) _storedNote = existing;
+    // Don't overwrite anything typed before the note finished loading.
+    if (existing != null && mounted && !_userEditedNote) {
       _noteController.text = existing;
     }
   }
 
   Future<void> _saveNote() async {
+    _autosaveTimer?.cancel();
+    _userEditedNote = true;
+    _storedNote = _noteController.text.trim();
     final storage = await StorageService.getInstance();
     await storage.saveAyahNote(widget.ayah.number, _noteController.text);
     if (!mounted) return;
@@ -139,6 +178,24 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
             ? 'تعذّر جلب التفسير الميسّر حالياً.'
             : 'يتطلب جلب $editionTitle اتصالاً بالإنترنت في المرة الأولى (التفسير الميسّر متاح دائماً بدون نت).';
 
+    // Save on any way of closing (swipe down, tap outside, back), before the
+    // reader refreshes its note markers.
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) return;
+        _autosaveTimer?.cancel();
+        _persistNoteIfChanged();
+      },
+      child: _buildSheet(context, isDark, editionTitle, displayTafseer),
+    );
+  }
+
+  Widget _buildSheet(
+    BuildContext context,
+    bool isDark,
+    String editionTitle,
+    String displayTafseer,
+  ) {
     return Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.82,
@@ -324,9 +381,7 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                   TextField(
                     controller: _noteController,
                     maxLines: 3,
-                    onChanged: (_) {
-                      if (_noteSaved) setState(() => _noteSaved = false);
-                    },
+                    onChanged: _onNoteChanged,
                     decoration: InputDecoration(
                       hintText: 'اكتب تدبراً أو فائدة أو موضع حفظ لهذه الآية...',
                       hintStyle: AppTypography.cairo(fontSize: 12.5, color: AppColors.textMuted),

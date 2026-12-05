@@ -1,13 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import '../../core/services/audio_download_manager.dart';
 import '../../core/services/audio_service.dart';
 import '../../core/services/quran_15_lines_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/arabic_numbers.dart';
+import '../../core/utils/surah_audio_sync.dart';
 import '../../core/utils/tajweed_parser.dart';
 import '../../data/quran_data.dart';
 import '../../models/ayah_model.dart';
@@ -65,6 +68,22 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
   bool _cardLoadFailed = false;
   int? _lastSyncedAudioPage;
 
+  /// A page counts as read (daily ring, streak and Khatmah) only after it has
+  /// stayed on screen this long, so flipping or jumping through pages does not.
+  static const Duration _readingDwell = Duration(seconds: 15);
+  Timer? _readingDwellTimer;
+
+  /// While continuous recitation plays, the reader follows the playing ayah.
+  /// Turning the page by hand pauses that until the recitation reaches the
+  /// page being viewed, or the user taps "jump to playing ayah".
+  bool _followRecitation = true;
+
+  /// True while the current mushaf page is pinch-zoomed.
+  bool _mushafZoomed = false;
+
+  /// Text size multiplier for the card (ayah-by-ayah) view.
+  double _quranTextScale = 1.0;
+
   @override
   void initState() {
     super.initState();
@@ -76,6 +95,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
   @override
   void dispose() {
+    _readingDwellTimer?.cancel();
     _audioService.currentAyahPlaying.removeListener(_onAudioAyahChanged);
     _audioService.surahPlaybackProgress.removeListener(_onSurahAudioProgress);
     _pageController?.dispose();
@@ -94,6 +114,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     _tajweedEnabled = storage.tajweedColorsEnabled;
     _hifzFirstWordHint = storage.hifzFirstWordHint;
     _syncPageWithSurahAudio = storage.syncMushafPageWithSurahAudio;
+    _quranTextScale = storage.quranTextScale;
     _syncMarkerSets(storage);
 
     int targetPage = widget.surah.startPage;
@@ -112,11 +133,12 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     _currentPage = targetPage.clamp(1, 604);
     if (!mounted) return;
     _pageController = PageController(initialPage: _currentPage - 1);
-    storage.markQuranPageRead(_currentPage);
+    storage.setLastReadPage(_currentPage);
 
     setState(() {
       _isLoading = false;
     });
+    _startReadingDwell(_currentPage);
 
     final initialSurah = Quran15LinesService.instance.getSurahForPage(_currentPage);
     _loadCardModeAyahs(initialSurah.number);
@@ -154,6 +176,16 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     return page.isOdd ? page : (page - 1).clamp(1, 603);
   }
 
+  /// Whether [page] is on screen (either page of a two-page spread).
+  bool _isPageVisible(int page) {
+    if (_isMushafPageView && _isDoubleSpreadActive(context)) {
+      final right = _spreadRightPage(_currentPage);
+      final left = right < 604 ? right + 1 : right;
+      return page == right || page == left;
+    }
+    return page == _currentPage;
+  }
+
   void _onAudioAyahChanged() {
     if (!mounted) return;
     final active = _audioService.currentAyahPlaying.value;
@@ -161,18 +193,30 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
       _activePlayingAyah = active;
     });
 
-    if (active != null && _audioService.isContinuousMode.value) {
-      final targetPage = Quran15LinesService.instance.getPageForGlobalAyah(active);
-      if (_isDoubleSpreadActive(context)) {
-        final right = _spreadRightPage(_currentPage);
-        final left = right < 604 ? right + 1 : right;
-        if (targetPage != right && targetPage != left) {
-          _jumpToPage(targetPage);
-        }
-      } else if (targetPage != _currentPage) {
-        _jumpToPage(targetPage);
-      }
+    if (active == null) {
+      _followRecitation = true;
+      return;
     }
+    if (!_audioService.isContinuousMode.value) return;
+    final targetPage = Quran15LinesService.instance.getPageForGlobalAyah(active);
+    if (_isPageVisible(targetPage)) {
+      // The recitation has reached the page being read: follow it again.
+      _followRecitation = true;
+      return;
+    }
+    if (_followRecitation) {
+      _jumpToPage(targetPage);
+    }
+  }
+
+  /// Called for page changes the user makes (swipe, buttons, jumps). While a
+  /// continuous recitation plays elsewhere, stop pulling the view back to it.
+  void _onManualPageChange(int page) {
+    final playing = _audioService.currentAyahPlaying.value;
+    if (playing == null || !_audioService.isContinuousMode.value) return;
+    final playingPage =
+        Quran15LinesService.instance.getPageForGlobalAyah(playing);
+    _followRecitation = _isPageVisible(playingPage);
   }
 
   void _syncPageControllerToCurrentPage() {
@@ -188,18 +232,40 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     });
   }
 
+  /// Remembers [page] as the place to continue from and starts the reading
+  /// timer for the page(s) now on screen.
   void _markVisiblePagesRead(int page) {
-    StorageService.getInstance().then((storage) {
-      storage.markQuranPageRead(page);
-      if (mounted && _isDoubleSpreadActive(context)) {
-        final right = _spreadRightPage(page);
-        storage.markQuranPageRead(right);
-        if (right + 1 <= 604) {
-          storage.markQuranPageRead(right + 1);
-        }
+    StorageService.getInstance().then((storage) => storage.setLastReadPage(page));
+    _startReadingDwell(page);
+  }
+
+  /// Restarts the dwell timer for the page(s) now on screen. When it fires,
+  /// each visible page counts toward today's ring and streak, and is offered
+  /// to the Khatmah in order; the plan only moves if that page is the one it
+  /// is waiting for.
+  void _startReadingDwell(int page) {
+    _readingDwellTimer?.cancel();
+    final visible = <int>[page];
+    if (mounted && _isDoubleSpreadActive(context)) {
+      final right = _spreadRightPage(page);
+      visible
+        ..clear()
+        ..add(right);
+      if (right + 1 <= 604) visible.add(right + 1);
+    }
+    _readingDwellTimer = Timer(_readingDwell, () async {
+      if (!mounted) return;
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+      final storage = await StorageService.getInstance();
+      for (final p in visible) {
+        await storage.markQuranPageRead(p);
+        await storage.creditKhatmahPageRead(p);
       }
     });
   }
+
+  SurahAudioSyncPlan? _audioSyncPlan;
 
   void _onSurahAudioProgress() {
     if (!mounted || !_syncPageWithSurahAudio || !_isMushafPageView) return;
@@ -208,19 +274,13 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     }
     final playingSurah = _audioService.currentSurahPlaying.value;
     if (playingSurah == null) return;
-    final surah = QuranData.allSurahs[(playingSurah - 1).clamp(0, 113)];
-    final startPage = surah.startPage;
-    final endPage = surah.number < 114
-        ? (QuranData.allSurahs[surah.number].startPage).clamp(startPage, 604)
-        : 604;
-    if (endPage <= startPage) {
-      _lastSyncedAudioPage = startPage;
-      if (_currentPage != startPage) _jumpToPage(startPage);
-      return;
-    }
     final ratio = _audioService.surahPlaybackProgress.value.clamp(0.0, 1.0);
-    final targetPage =
-        (startPage + (ratio * (endPage - startPage)).floor()).clamp(startPage, endPage);
+    final targetPage = estimatePageForSurahProgress(
+      playingSurah.clamp(1, 114),
+      ratio,
+      plan: _audioSyncPlan,
+      onPlan: (plan) => _audioSyncPlan = plan,
+    );
     if (_isDoubleSpreadActive(context)) {
       final right = _spreadRightPage(_currentPage);
       final left = right < 604 ? right + 1 : right;
@@ -243,8 +303,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     setState(() {
       _currentPage = newPage;
       _selectedAyah = null;
+      _mushafZoomed = false;
     });
 
+    _onManualPageChange(newPage);
     _markVisiblePagesRead(newPage);
 
     final activeSurah = Quran15LinesService.instance.getSurahForPage(newPage);
@@ -296,7 +358,9 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     setState(() {
       _currentPage = clamped;
       _selectedAyah = null;
+      _mushafZoomed = false;
     });
+    _onManualPageChange(clamped);
     _markVisiblePagesRead(clamped);
     final activeSurah = Quran15LinesService.instance.getSurahForPage(clamped);
     if (activeSurah.number != _loadedCardSurah) {
@@ -421,6 +485,67 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
     if (pageAyahs.isNotEmpty) {
       _playRecitation(pageAyahs.first, continuous: true);
     }
+  }
+
+  /// Text size for the card view. The 15-line mushaf keeps its page layout;
+  /// there the text is enlarged by pinching the page.
+  Future<void> _openTextSizeSheet() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: isDark ? AppColors.darkSurface : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'حجم خط القرآن',
+                  style: AppTypography.cairo(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.goldLight : AppColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                  textAlign: TextAlign.center,
+                  textDirection: TextDirection.rtl,
+                  style: AppTypography.quran(fontSize: 22.5 * _quranTextScale),
+                ),
+                Slider(
+                  value: _quranTextScale,
+                  min: StorageService.minQuranTextScale,
+                  max: StorageService.maxQuranTextScale,
+                  divisions: 15,
+                  label: '${(_quranTextScale * 100).round()}٪',
+                  activeColor: AppColors.gold,
+                  onChanged: (v) {
+                    setSheet(() {});
+                    setState(() => _quranTextScale = v);
+                  },
+                  onChangeEnd: (v) async {
+                    final storage = await StorageService.getInstance();
+                    await storage.setQuranTextScale(v);
+                  },
+                ),
+                Text(
+                  'يتغير الخط في عرض البطاقات. في المصحف ذي الخمسة عشر سطراً كبِّر الصفحة بإصبعين.',
+                  style: AppTypography.cairo(fontSize: 12, color: AppColors.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _openTafseer(AyahModel ayah) async {
@@ -933,6 +1058,8 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                     } else if (_loadedCardSurah != currentSurah.number) {
                       _loadCardModeAyahs(currentSurah.number);
                     }
+                  } else if (val == 'text_size') {
+                    _openTextSizeSheet();
                   } else if (val == 'legend') {
                     _openTajweedLegendSheet();
                   } else if (val == 'downloads') {
@@ -1009,6 +1136,16 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                     const PopupMenuDivider(),
                   ],
                   PopupMenuItem(
+                    value: 'text_size',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.format_size_rounded, size: 19),
+                        const SizedBox(width: 8),
+                        Text('حجم خط القرآن', style: AppTypography.cairo()),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
                     value: 'legend',
                     child: Text('دليل ألوان التجويد', style: AppTypography.cairo()),
                   ),
@@ -1037,6 +1174,11 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                                 : PageView.builder(
                                     controller: _pageController!,
                                     itemCount: 604,
+                                    // While a page is pinch-zoomed, one-finger
+                                    // drags pan the page instead of turning it.
+                                    physics: _mushafZoomed
+                                        ? const NeverScrollableScrollPhysics()
+                                        : null,
                                     onPageChanged: _onPageChanged,
                                     itemBuilder: (context, index) {
                                       final pageNum = index + 1;
@@ -1058,6 +1200,14 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                                         onPreviousPage: _goToPreviousPage,
                                         hasNextPage: pageNum < 604,
                                         hasPreviousPage: pageNum > 1,
+                                        onZoomChanged: (zoomed) {
+                                          if (!mounted ||
+                                              pageNum != _currentPage ||
+                                              zoomed == _mushafZoomed) {
+                                            return;
+                                          }
+                                          setState(() => _mushafZoomed = zoomed);
+                                        },
                                       );
                                     },
                                   ),
@@ -1084,6 +1234,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                       MiniAudioBar(
                         onJumpToPlayingAyah: () {
                           _lastSyncedAudioPage = null;
+                          _followRecitation = true;
                           final g = _audioService.currentAyahPlaying.value;
                           if (g != null) {
                             _jumpToPage(Quran15LinesService.instance.getPageForGlobalAyah(g));
@@ -1446,7 +1597,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
                       textAlign: TextAlign.justify,
                       textDirection: TextDirection.rtl,
                       style: AppTypography.quran(
-                        fontSize: 22.5,
+                        fontSize: 22.5 * _quranTextScale,
                         color: isDark ? const Color(0xFFF2F4F3) : const Color(0xFF141F1A),
                         height: 2.1,
                       ),
@@ -1521,9 +1672,8 @@ class _HifzAndOfflineAudioSheetState extends State<_HifzAndOfflineAudioSheet> {
   late int _endAyah;
   int _repeatPerAyah = 3;
   int _cachedCount = 0;
-  bool _isDownloading = false;
-  bool _cancelled = false;
-  int _downloadDone = 0;
+  final AudioDownloadManager _downloads = AudioDownloadManager.instance;
+  late final String _reciter = QuranAudioService().selectedReciter;
 
   @override
   void initState() {
@@ -1546,13 +1696,23 @@ class _HifzAndOfflineAudioSheetState extends State<_HifzAndOfflineAudioSheet> {
     _startAyah = s;
     _endAyah = e;
     _repeatPerAyah = audio.ayahRepeatTarget.value.clamp(1, 7);
+    _downloads.current.addListener(_onDownloadsChanged);
+    _downloads.queue.addListener(_onDownloadsChanged);
+    _downloads.lastResult.addListener(_loadCachedCount);
     _loadCachedCount();
   }
 
   @override
   void dispose() {
-    _cancelled = true;
+    // The download itself keeps running in AudioDownloadManager.
+    _downloads.current.removeListener(_onDownloadsChanged);
+    _downloads.queue.removeListener(_onDownloadsChanged);
+    _downloads.lastResult.removeListener(_loadCachedCount);
     super.dispose();
+  }
+
+  void _onDownloadsChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadCachedCount() async {
@@ -1563,32 +1723,29 @@ class _HifzAndOfflineAudioSheetState extends State<_HifzAndOfflineAudioSheet> {
     if (mounted) setState(() => _cachedCount = c);
   }
 
-  Future<void> _downloadSurah() async {
-    setState(() {
-      _isDownloading = true;
-      _cancelled = false;
-      _downloadDone = 0;
-    });
-    final ok = await QuranAudioService().downloadSurahAudio(
-      surahNumber: widget.surah.number,
-      totalAyahs: widget.surah.numberOfAyahs,
-      isCancelled: () => _cancelled,
-      onProgress: (done, _) {
-        if (mounted) setState(() => _downloadDone = done);
-      },
+  String get _jobId => AudioDownloadJob.ayahs(
+        label: '',
+        reciter: _reciter,
+        surahNumbers: [widget.surah.number],
+      ).id;
+
+  void _downloadSurah() {
+    _downloads.enqueueSurahAyahs(
+      label: 'سورة ${widget.surah.name}',
+      reciter: _reciter,
+      surahNumbers: [widget.surah.number],
     );
-    if (!mounted) return;
-    setState(() {
-      _isDownloading = false;
-      _cachedCount = ok > _cachedCount ? ok : _cachedCount;
-    });
-    _loadCachedCount();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final total = widget.surah.numberOfAyahs;
+    final jobId = _jobId;
+    final running = _downloads.current.value;
+    final isRunning = running?.job.id == jobId;
+    final isDownloading = _downloads.isScheduled(jobId);
+    final downloadDone = isRunning ? running!.done : _cachedCount;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -1732,15 +1889,21 @@ class _HifzAndOfflineAudioSheetState extends State<_HifzAndOfflineAudioSheet> {
                       ],
                     ),
                   ),
-                  if (_isDownloading)
+                  if (isRunning)
                     TextButton(
-                      onPressed: () => setState(() => _cancelled = true),
-                      child: Text('إيقاف (${ArabicUtils.toArabicDigits(_downloadDone)})',
+                      onPressed: _downloads.cancelCurrent,
+                      child: Text('إيقاف (${ArabicUtils.toArabicDigits(downloadDone)})',
                           style: AppTypography.cairo(color: AppColors.error)),
+                    )
+                  else if (isDownloading)
+                    TextButton(
+                      onPressed: null,
+                      child: Text('في الانتظار…',
+                          style: AppTypography.cairo(fontSize: 12)),
                     )
                   else
                     OutlinedButton.icon(
-                      onPressed: _downloadSurah,
+                      onPressed: _cachedCount >= total ? null : _downloadSurah,
                       icon: const Icon(Icons.download_for_offline_rounded, size: 18),
                       label: Text(
                         _cachedCount >= total ? 'مكتمل' : 'تنزيل السورة',
@@ -1749,11 +1912,16 @@ class _HifzAndOfflineAudioSheetState extends State<_HifzAndOfflineAudioSheet> {
                     ),
                 ],
               ),
-              if (_isDownloading) ...[
+              if (isDownloading) ...[
                 const SizedBox(height: 8),
                 LinearProgressIndicator(
-                  value: total > 0 ? _downloadDone / total : null,
+                  value: isRunning ? running!.fraction : null,
                   color: AppColors.gold,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'يمكنك إغلاق هذه النافذة؛ سيكتمل التنزيل في الخلفية.',
+                  style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),
                 ),
               ],
             ],

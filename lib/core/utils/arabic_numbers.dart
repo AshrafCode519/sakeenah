@@ -36,9 +36,25 @@ class ArabicUtils {
     return buffer.toString();
   }
 
+  /// Replaces Arabic-Indic (\u0660-\u0669) and Persian (\u06F0-\u06F9) digits with 0-9.
+  static String toLatinDigits(String input) {
+    final buffer = StringBuffer();
+    for (final unit in input.codeUnits) {
+      if (unit >= 0x0660 && unit <= 0x0669) {
+        buffer.writeCharCode(0x30 + unit - 0x0660);
+      } else if (unit >= 0x06F0 && unit <= 0x06F9) {
+        buffer.writeCharCode(0x30 + unit - 0x06F0);
+      } else {
+        buffer.writeCharCode(unit);
+      }
+    }
+    return buffer.toString();
+  }
+
   /// Strips Arabic diacritics/tashkeel and normalizes Alef, Ta Marbuta, and Alef Maksura for search.
+  /// Digits come back as 0-9, so "\u0661\u0668" and "18" find the same thing.
   static String normalizeArabic(String input) {
-    final stripped = input.replaceAll(
+    final stripped = toLatinDigits(input).replaceAll(
       RegExp(r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u200F]'),
       '',
     );

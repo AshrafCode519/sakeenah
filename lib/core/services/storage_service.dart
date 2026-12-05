@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/khatmah_plan.dart';
 import '../../models/location_model.dart';
 import '../../models/quran_bookmark.dart';
+import '../utils/time_zone_rules.dart';
 import 'audio_service.dart';
 
 class StorageService {
@@ -42,6 +43,51 @@ class StorageService {
     await _prefs?.setInt('bookmark_page', page);
   }
 
+  /// The mushaf page the reader last showed, saved automatically. Null until
+  /// the reader has been opened once.
+  int? get lastReadPage {
+    final page = _prefs?.getInt('last_read_page_v1');
+    if (page == null || page < 1 || page > 604) return null;
+    return page;
+  }
+
+  Future<void> setLastReadPage(int page) async {
+    if (page < 1 || page > 604) return;
+    if (_prefs?.getInt('last_read_page_v1') == page) return;
+    await _prefs?.setInt('last_read_page_v1', page);
+  }
+
+  /// Starts a new khatmah from Al-Fatihah: the bookmark and the "continue
+  /// reading" page go back to page 1, and a khatmah plan, if there is one,
+  /// restarts today with the same target length.
+  Future<void> restartKhatmahFromBeginning({DateTime? now}) async {
+    await saveBookmark(surah: 1, ayah: 1, page: 1);
+    await setLastReadPage(1);
+    final plan = getKhatmahPlan();
+    if (plan != null) {
+      await saveKhatmahPlan(plan.copyWith(
+        isActive: true,
+        isCompleted: false,
+        startDate: now ?? DateTime.now(),
+        startPage: 1,
+        currentPage: 1,
+      ));
+    }
+  }
+
+  /// Multiplier for the Quran text in the card (ayah-by-ayah) view.
+  static const double minQuranTextScale = 0.85;
+  static const double maxQuranTextScale = 1.6;
+  double get quranTextScale =>
+      (_prefs?.getDouble('quran_text_scale_v1') ?? 1.0)
+          .clamp(minQuranTextScale, maxQuranTextScale);
+  Future<void> setQuranTextScale(double value) async {
+    await _prefs?.setDouble(
+      'quran_text_scale_v1',
+      value.clamp(minQuranTextScale, maxQuranTextScale),
+    );
+  }
+
   // --- Tasbih / Masbaha ---
   int get totalTasbihCount => _prefs?.getInt('total_tasbih_count') ?? 0;
   int get dailyTasbihCount => _prefs?.getInt('daily_tasbih_${_todayKey()}') ?? 0;
@@ -57,6 +103,19 @@ class StorageService {
       final daily = dailyTasbihCount + 1;
       await _prefs?.setInt('total_tasbih_count', total);
       await _prefs?.setInt('daily_tasbih_${_todayKey()}', daily);
+      await _syncTodayHistory();
+    });
+  }
+
+  /// Takes back one mistaken tap (never below zero).
+  Future<void> decrementTasbih() {
+    return _enqueueWrite(() async {
+      final total = totalTasbihCount;
+      final daily = dailyTasbihCount;
+      if (total > 0) await _prefs?.setInt('total_tasbih_count', total - 1);
+      if (daily > 0) {
+        await _prefs?.setInt('daily_tasbih_${_todayKey()}', daily - 1);
+      }
       await _syncTodayHistory();
     });
   }
@@ -100,6 +159,8 @@ class StorageService {
     await _syncTodayHistory();
   }
 
+  /// Records [pageNumber] in today's reading ring. This does not move the
+  /// Khatmah plan; see [creditKhatmahPageRead].
   Future<void> markQuranPageRead(int pageNumber) {
     return _enqueueWrite(() async {
       final key = 'wird_quran_pages_${_todayKey()}';
@@ -110,7 +171,6 @@ class StorageService {
         await _prefs?.setStringList(key, pages.toList());
         await _syncTodayHistory();
       }
-      await advanceKhatmahIfAhead(pageNumber);
     });
   }
 
@@ -181,6 +241,26 @@ class StorageService {
       _prefs?.getInt('last_system_dhikr_ms') ?? 0;
   int get systemDhikrIndex => _prefs?.getInt('system_dhikr_index') ?? 0;
 
+  /// Periodic dhikr as system notifications. Separate from the in-app banner
+  /// ([floatingAthkarEnabled]) and off until the user turns it on.
+  bool get athkarNotificationsEnabled =>
+      _prefs?.getBool('athkar_notifications_enabled') ?? false;
+
+  static const List<int> athkarNotificationIntervals = [30, 60, 120, 180, 240];
+
+  int get athkarNotificationIntervalMinutes {
+    final v = _prefs?.getInt('athkar_notification_interval_minutes') ?? 60;
+    return athkarNotificationIntervals.contains(v) ? v : 60;
+  }
+
+  Future<void> setAthkarNotificationsEnabled(bool value) async {
+    await _prefs?.setBool('athkar_notifications_enabled', value);
+  }
+
+  Future<void> setAthkarNotificationIntervalMinutes(int minutes) async {
+    await _prefs?.setInt('athkar_notification_interval_minutes', minutes);
+  }
+
   Future<void> setFloatingAthkarEnabled(bool value) async {
     await _prefs?.setBool('floating_athkar_enabled', value);
   }
@@ -231,6 +311,32 @@ class StorageService {
     } else {
       await _prefs?.remove('prayer_governorate');
     }
+    await setPrayerLocationConfirmed(true);
+  }
+
+  /// Whether the user has chosen (or explicitly kept) a prayer location.
+  /// Installs from before this flag existed count as confirmed if they ever
+  /// picked a city or detected a location.
+  bool get prayerLocationConfirmed =>
+      _prefs?.getBool('prayer_location_confirmed_v1') ??
+      ((_prefs?.containsKey('prayer_country') ?? false) ||
+          (_prefs?.containsKey('custom_prayer_location_v1') ?? false));
+
+  Future<void> setPrayerLocationConfirmed(bool value) async {
+    await _prefs?.setBool('prayer_location_confirmed_v1', value);
+  }
+
+  // --- One-time permission prompts (Android) ---
+  bool get notificationPermissionPrompted =>
+      _prefs?.getBool('notification_permission_prompted_v1') ?? false;
+  Future<void> setNotificationPermissionPrompted(bool value) async {
+    await _prefs?.setBool('notification_permission_prompted_v1', value);
+  }
+
+  bool get exactAlarmPrompted =>
+      _prefs?.getBool('exact_alarm_prompted_v1') ?? false;
+  Future<void> setExactAlarmPrompted(bool value) async {
+    await _prefs?.setBool('exact_alarm_prompted_v1', value);
   }
 
   // --- Cached Prayer Times ---
@@ -261,6 +367,15 @@ class StorageService {
     } else {
       await _prefs?.setString('skipped_update_version', version);
     }
+  }
+
+  /// The update version whose home-screen banner was closed. The banner
+  /// stays hidden for that version and comes back for a newer one.
+  String? get dismissedUpdateBannerVersion =>
+      _prefs?.getString('dismissed_update_banner_version');
+
+  Future<void> setDismissedUpdateBannerVersion(String version) async {
+    await _prefs?.setString('dismissed_update_banner_version', version);
   }
 
   Future<void> saveCachedLatestReleaseJson(String jsonStr) async {
@@ -410,6 +525,37 @@ class StorageService {
 
   Future<void> clearKhatmahPlan() async {
     await _prefs?.remove('khatmah_plan_v1');
+  }
+
+  /// Credits [pageNumber] to the active Khatmah plan only when it is the page
+  /// the plan is waiting for, so reading in order advances the plan while
+  /// browsing, searching or jumping elsewhere in the mushaf does not.
+  /// Returns true when the plan moved forward.
+  Future<bool> creditKhatmahPageRead(int pageNumber) {
+    return _enqueueWrite(() async {
+      final plan = getKhatmahPlan();
+      if (plan == null || !plan.isActive || plan.isCompleted) return false;
+      if (pageNumber != plan.currentPage) return false;
+      if (pageNumber >= KhatmahPlan.totalMushafPages) {
+        await saveKhatmahPlan(plan.copyWith(isCompleted: true));
+      } else {
+        await saveKhatmahPlan(plan.copyWith(currentPage: pageNumber + 1));
+      }
+      return true;
+    });
+  }
+
+  /// Lets the user correct where they are in the Khatmah plan.
+  Future<void> setKhatmahCurrentPage(int pageNumber) {
+    return _enqueueWrite(() async {
+      final plan = getKhatmahPlan();
+      if (plan == null) return;
+      final page =
+          pageNumber.clamp(plan.startPage, KhatmahPlan.totalMushafPages);
+      await saveKhatmahPlan(
+        plan.copyWith(currentPage: page, isCompleted: false),
+      );
+    });
   }
 
   Future<void> advanceKhatmahIfAhead(int pageNumber) async {
@@ -609,24 +755,33 @@ class StorageService {
     }
   }
 
+  /// Reads a saved location. Saves from before v3.2 may hold a summer-time
+  /// offset; those are converted to the base offset the DST rules expect.
+  static LocationModel _locationFromJson(Map<String, dynamic> m) {
+    final tzRaw = m['timeZoneId'];
+    final loc = LocationModel(
+      country: m['country'] as String? ?? 'مخصص',
+      city: m['city'] as String? ?? 'موقعك الحالي',
+      governorate: m['governorate'] as String?,
+      latitude: (m['latitude'] as num).toDouble(),
+      longitude: (m['longitude'] as num).toDouble(),
+      utcOffset: (m['utcOffset'] as num).toDouble(),
+      methodName: m['methodName'] as String? ?? 'الحساب الفلكي المخصص',
+      methodId: (m['methodId'] as num?)?.toInt() ?? 5,
+      fajrAngle: (m['fajrAngle'] as num?)?.toDouble() ?? 18.0,
+      ishaAngle: (m['ishaAngle'] as num?)?.toDouble() ?? 17.5,
+      ishaInterval90: m['ishaInterval90'] as bool? ?? false,
+      timeZoneId: tzRaw is String && tzRaw.isNotEmpty ? tzRaw : null,
+    );
+    if (m['offsetIsStandard'] == true) return loc;
+    return loc.copyWith(utcOffset: TimeZoneRules.legacyBaseOffset(loc));
+  }
+
   LocationModel? getCustomLocation() {
     final raw = _prefs?.getString('custom_prayer_location_v1');
     if (raw == null || raw.isEmpty) return null;
     try {
-      final m = jsonDecode(raw) as Map<String, dynamic>;
-      return LocationModel(
-        country: m['country'] as String? ?? 'مخصص',
-        city: m['city'] as String? ?? 'موقعك الحالي',
-        governorate: m['governorate'] as String?,
-        latitude: (m['latitude'] as num).toDouble(),
-        longitude: (m['longitude'] as num).toDouble(),
-        utcOffset: (m['utcOffset'] as num).toDouble(),
-        methodName: m['methodName'] as String? ?? 'الحساب الفلكي المخصص',
-        methodId: (m['methodId'] as num?)?.toInt() ?? 5,
-        fajrAngle: (m['fajrAngle'] as num?)?.toDouble() ?? 18.0,
-        ishaAngle: (m['ishaAngle'] as num?)?.toDouble() ?? 17.5,
-        ishaInterval90: m['ishaInterval90'] as bool? ?? false,
-      );
+      return _locationFromJson(jsonDecode(raw) as Map<String, dynamic>);
     } catch (_) {
       return null;
     }
@@ -639,20 +794,9 @@ class StorageService {
     }
     await _prefs?.setString(
       'custom_prayer_location_v1',
-      jsonEncode({
-        'country': loc.country,
-        'city': loc.city,
-        'governorate': loc.governorate,
-        'latitude': loc.latitude,
-        'longitude': loc.longitude,
-        'utcOffset': loc.utcOffset,
-        'methodName': loc.methodName,
-        'methodId': loc.methodId,
-        'fajrAngle': loc.fajrAngle,
-        'ishaAngle': loc.ishaAngle,
-        'ishaInterval90': loc.ishaInterval90,
-      }),
+      jsonEncode(loc.toJson()),
     );
+    await setPrayerLocationConfirmed(true);
   }
 
   // --- Full JSON Backup & Restore ---
@@ -667,31 +811,20 @@ class StorageService {
         'ayah': bookmarkAyah,
         'page': bookmarkPage,
       },
+      'lastReadPage': lastReadPage,
       'bookmarks': getBookmarks().map((b) => b.toJson()).toList(),
       'ayahNotes': getAllAyahNotes().map((k, v) => MapEntry(k.toString(), v)),
       'khatmahPlan': getKhatmahPlan()?.toJson(),
       'history': getHistoryMap().map((k, v) => MapEntry(k, v.toJson())),
       'totalTasbihCount': totalTasbihCount,
-      'customLocation': customLoc == null
-          ? null
-          : {
-              'country': customLoc.country,
-              'city': customLoc.city,
-              'governorate': customLoc.governorate,
-              'latitude': customLoc.latitude,
-              'longitude': customLoc.longitude,
-              'utcOffset': customLoc.utcOffset,
-              'methodName': customLoc.methodName,
-              'methodId': customLoc.methodId,
-              'fajrAngle': customLoc.fajrAngle,
-              'ishaAngle': customLoc.ishaAngle,
-              'ishaInterval90': customLoc.ishaInterval90,
-            },
+      'customLocation': customLoc?.toJson(),
       'settings': {
         'isDarkMode': isDarkMode,
         'selectedReciter': selectedReciter,
         'floatingAthkarEnabled': floatingAthkarEnabled,
         'floatingIntervalMinutes': floatingIntervalMinutes,
+        'athkarNotificationsEnabled': athkarNotificationsEnabled,
+        'athkarNotificationIntervalMinutes': athkarNotificationIntervalMinutes,
         'systemNotificationsEnabled': systemNotificationsEnabled,
         'prayerNotificationsEnabled': prayerNotificationsEnabled,
         'athanSoundEnabled': athanSoundEnabled,
@@ -725,6 +858,11 @@ class StorageService {
           ayah: ((bm['ayah'] as num?)?.toInt() ?? 1).clamp(1, 286),
           page: ((bm['page'] as num?)?.toInt() ?? 1).clamp(1, 604),
         );
+      }
+
+      final lastRead = decoded['lastReadPage'];
+      if (lastRead is num) {
+        await setLastReadPage(lastRead.toInt().clamp(1, 604));
       }
 
       final bms = decoded['bookmarks'] as List<dynamic>?;
@@ -799,19 +937,7 @@ class StorageService {
             cl['latitude'] is num &&
             cl['longitude'] is num &&
             cl['utcOffset'] is num) {
-          await saveCustomLocation(LocationModel(
-            country: cl['country'] as String? ?? 'مخصص',
-            city: cl['city'] as String? ?? 'موقعك الحالي',
-            governorate: cl['governorate'] as String?,
-            latitude: (cl['latitude'] as num).toDouble(),
-            longitude: (cl['longitude'] as num).toDouble(),
-            utcOffset: (cl['utcOffset'] as num).toDouble(),
-            methodName: cl['methodName'] as String? ?? 'الحساب الفلكي المخصص',
-            methodId: (cl['methodId'] as num?)?.toInt() ?? 5,
-            fajrAngle: (cl['fajrAngle'] as num?)?.toDouble() ?? 18.0,
-            ishaAngle: (cl['ishaAngle'] as num?)?.toDouble() ?? 17.5,
-            ishaInterval90: cl['ishaInterval90'] as bool? ?? false,
-          ));
+          await saveCustomLocation(_locationFromJson(cl));
         } else {
           await saveCustomLocation(null);
         }
@@ -839,6 +965,18 @@ class StorageService {
           await setFloatingInterval(
             (settings['floatingIntervalMinutes'] as num).toInt().clamp(5, 60),
           );
+        }
+        if (settings['athkarNotificationsEnabled'] is bool) {
+          await setAthkarNotificationsEnabled(
+            settings['athkarNotificationsEnabled'] as bool,
+          );
+        }
+        if (settings['athkarNotificationIntervalMinutes'] is num) {
+          final v =
+              (settings['athkarNotificationIntervalMinutes'] as num).toInt();
+          if (athkarNotificationIntervals.contains(v)) {
+            await setAthkarNotificationIntervalMinutes(v);
+          }
         }
         if (settings['systemNotificationsEnabled'] is bool) {
           await setSystemNotificationsEnabled(

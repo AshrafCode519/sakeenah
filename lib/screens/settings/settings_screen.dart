@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/services/audio_service.dart';
+import '../../core/services/backup_file_service.dart';
 import '../../core/services/card_exporter.dart';
 import '../../core/services/desktop_window_service.dart';
+import '../../core/services/platform_notifier.dart';
 import '../../core/services/prayer_times_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/system_notification_service.dart';
@@ -17,6 +20,7 @@ import '../../models/app_update_info.dart';
 import '../../models/location_model.dart';
 import '../khatmah/khatmah_screen.dart';
 import '../prayers/widgets/country_city_picker_dialog.dart';
+import '../widgets/alert_health_banner.dart';
 import '../widgets/update_dialog.dart';
 import 'audio_downloads_screen.dart';
 
@@ -33,6 +37,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isDark = false;
   bool _floatingAthkar = true;
   int _floatingInterval = 15;
+  bool _athkarNotifications = false;
+  int _athkarNotificationInterval = 60;
   bool _systemNotificationsEnabled = true;
   bool _prayerNotificationsEnabled = true;
   bool _athanSoundEnabled = true;
@@ -88,6 +94,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _isDark = storage.isDarkMode;
       _floatingAthkar = storage.floatingAthkarEnabled;
       _floatingInterval = storage.floatingIntervalMinutes;
+      _athkarNotifications = storage.athkarNotificationsEnabled;
+      _athkarNotificationInterval = storage.athkarNotificationIntervalMinutes;
       _systemNotificationsEnabled = storage.systemNotificationsEnabled;
       _prayerNotificationsEnabled = storage.prayerNotificationsEnabled;
       _athanSoundEnabled = storage.athanSoundEnabled;
@@ -159,36 +167,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _exportBackup() async {
     final storage = await StorageService.getInstance();
     final jsonStr = storage.exportBackupJson();
-    await Clipboard.setData(ClipboardData(text: jsonStr));
-
-    final now = DateTime.now();
-    final stamp =
-        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
-    final savedPath = await CardExporter.savePngCard(
-      Uint8List.fromList(utf8.encode(jsonStr)),
-      'sakeenah_backup_$stamp.json',
-    );
-
-    final isContentUri =
-        savedPath != null && savedPath.startsWith('content://');
+    final saved = await BackupFileService.saveBackup(jsonStr);
+    if (saved.status == BackupSaveStatus.cancelled) return;
+    final failed = saved.status == BackupSaveStatus.failed;
+    // Without a file the backup would be lost, so keep it on the clipboard.
+    if (failed) await Clipboard.setData(ClipboardData(text: jsonStr));
     if (!mounted) return;
+
+    final location = saved.location ?? '';
+    final String message;
+    if (failed) {
+      message = 'تعذّر حفظ الملف، فنُسخت النسخة الاحتياطية إلى الحافظة. '
+          'الصقها في ملاحظة أو رسالة لتحتفظ بها.';
+    } else if (saved.isLocalPath) {
+      message = 'تم حفظ النسخة الاحتياطية في:\n$location';
+    } else {
+      message = 'تم حفظ النسخة الاحتياطية${location.isEmpty ? '' : ' «$location»'}. '
+          'لاستعادتها اختر «استعادة نسخة احتياطية» ثم «اختيار ملف».';
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          savedPath != null
-              ? (isContentUri
-                  ? 'تم حفظ النسخة الاحتياطية ونسخها للحافظة'
-                  : 'تم حفظ النسخة الاحتياطية ونسخها للحافظة:\n$savedPath')
-              : 'تم نسخ النسخة الاحتياطية (JSON) إلى الحافظة بنجاح',
-          style: AppTypography.cairo(fontSize: 12.5),
-        ),
-        backgroundColor: AppColors.success,
+        content: Text(message, style: AppTypography.cairo(fontSize: 12.5)),
+        backgroundColor: failed ? AppColors.warning : AppColors.success,
         behavior: SnackBarBehavior.floating,
-        action: (savedPath != null && !isContentUri)
+        duration: const Duration(seconds: 6),
+        action: saved.isLocalPath && location.isNotEmpty
             ? SnackBarAction(
                 label: 'فتح المجلد',
                 textColor: Colors.white,
-                onPressed: () => UpdateService.openContainingFolder(savedPath),
+                onPressed: () => UpdateService.openContainingFolder(location),
               )
             : null,
       ),
@@ -204,6 +211,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (raw == null || raw.trim().isEmpty) return;
     final storage = await StorageService.getInstance();
     final ok = await storage.importBackupJson(raw.trim());
+    if (ok) {
+      // The backup may bring another city, method or reminder settings.
+      unawaited(SystemNotificationService.instance.scheduleUpcomingPrayerAlarms());
+      unawaited(SystemNotificationService.instance.syncDesktopTrayBehavior());
+      unawaited(SystemNotificationService.instance.syncNextPrayerTrayStatus());
+    }
     if (!mounted) return;
     if (ok) {
       widget.onThemeChanged?.call(storage.isDarkMode);
@@ -215,13 +228,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
         content: Text(
           ok
               ? 'تمت استعادة الفواصل وخطة الختمة والإعدادات بنجاح'
-              : 'تعذّرت الاستعادة: تأكد من صحة نص النسخة الاحتياطية',
+              : 'تعذّرت الاستعادة: هذا الملف أو النص ليس نسخة احتياطية صالحة من سَكِينة',
           style: AppTypography.cairo(),
         ),
         backgroundColor: ok ? AppColors.success : AppColors.error,
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  String _athkarIntervalLabel(int minutes) {
+    if (minutes < 60) return '${ArabicUtils.toArabicDigits(minutes)} دقيقة';
+    final hours = minutes ~/ 60;
+    switch (hours) {
+      case 1:
+        return 'ساعة';
+      case 2:
+        return 'ساعتين';
+      default:
+        return '${ArabicUtils.toArabicDigits(hours)} ساعات';
+    }
+  }
+
+  String _closeToBackgroundHint() {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.windows:
+        return 'عند إغلاق النافذة يبقى سَكِينة بجوار الساعة لتصلك تنبيهات الأذان والأذكار.';
+      case TargetPlatform.macOS:
+        return 'عند إغلاق النافذة يبقى سَكِينة يعمل لتصلك التنبيهات؛ أعد فتحه من الـDock، وللإنهاء اضغط Cmd+Q.';
+      default:
+        return 'عند إغلاق النافذة يبقى سَكِينة يعمل في الخلفية لتصلك التنبيهات؛ أعد فتحه من قائمة التطبيقات.';
+    }
+  }
+
+  Future<void> _confirmQuit() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('إنهاء سَكِينة؟', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
+        content: Text(
+          'لن تصلك تنبيهات الأذان والأذكار على هذا الكمبيوتر حتى تفتح البرنامج مرة أخرى.',
+          style: AppTypography.cairo(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('إلغاء', style: AppTypography.cairo()),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('إنهاء', style: AppTypography.cairo(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await PlatformNotifier.exitApp();
   }
 
   String _formatLastCheckSubtitle() {
@@ -292,11 +354,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         widget.onThemeChanged?.call(val);
                       },
                     ),
+                    // Two facing pages need a window at least 940 px wide
+                    // (see SurahReaderScreen): computers, and tablets in
+                    // landscape. Phones never get there, so it is hidden.
+                    if (MediaQuery.sizeOf(context).longestSide >= 940) ...[
                     const Divider(height: 1),
                     SwitchListTile(
                       secondary: const Icon(Icons.chrome_reader_mode_rounded, color: AppColors.primary),
-                      title: Text('مصحف بصفحتين متقابلتين على الكمبيوتر', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('عرض صفحتين مثل المصحف الورقي في الشاشات العريضة', style: AppTypography.cairo(fontSize: 12)),
+                      title: Text('مصحف بصفحتين متقابلتين', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('صفحتان مثل المصحف الورقي حين تكون الشاشة عريضة', style: AppTypography.cairo(fontSize: 12)),
                       value: _doublePageDesktop,
                       activeThumbColor: AppColors.primary,
                       onChanged: (val) async {
@@ -305,6 +371,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await storage.setDoublePageDesktopMushaf(val);
                       },
                     ),
+                    ],
                     const Divider(height: 1),
                     SwitchListTile(
                       secondary: const Icon(Icons.palette_rounded, color: AppColors.primary),
@@ -322,7 +389,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     SwitchListTile(
                       secondary: const Icon(Icons.auto_stories_outlined, color: AppColors.primary),
                       title: Text('مزامنة تقليب المصحف مع التلاوة الكاملة', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('انتقال تلقائي بين صفحات السورة أثناء استماع المجوّد', style: AppTypography.cairo(fontSize: 12)),
+                      subtitle: Text('انتقال تقريبي بين صفحات السورة أثناء استماع المجوّد (حسب طول الآيات، وقد يسبق التلاوة أو يتأخر قليلاً)', style: AppTypography.cairo(fontSize: 12)),
                       value: _syncPageWithSurahAudio,
                       activeThumbColor: AppColors.primary,
                       onChanged: (val) async {
@@ -331,20 +398,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await storage.setSyncMushafPageWithSurahAudio(val);
                       },
                     ),
-                    const Divider(height: 1),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.dock_rounded, color: AppColors.primary),
-                      title: Text('التصغير لشريط النظام (Tray) عند الإغلاق', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('يبقي البرنامج في الخلفية لتنبيهات الأذان والأذكار على ويندوز', style: AppTypography.cairo(fontSize: 12)),
-                      value: _minimizeToTray,
-                      activeThumbColor: AppColors.primary,
-                      onChanged: (val) async {
-                        setState(() => _minimizeToTray = val);
-                        final storage = await StorageService.getInstance();
-                        await storage.setMinimizeToTrayOnClose(val);
-                        await SystemNotificationService.instance.syncDesktopTrayBehavior();
-                      },
-                    ),
+                    if (PlatformNotifier.supportsCloseToBackground) ...[
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: const Icon(Icons.dock_rounded, color: AppColors.primary),
+                        title: Text(
+                          defaultTargetPlatform == TargetPlatform.windows
+                              ? 'التصغير لشريط النظام (Tray) عند الإغلاق'
+                              : 'البقاء في الخلفية عند إغلاق النافذة',
+                          style: AppTypography.cairo(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          _minimizeToTray
+                              ? _closeToBackgroundHint()
+                              : 'تنبيه: تنبيهات الأذان والأذكار على الكمبيوتر تصل فقط والبرنامج مفتوح.',
+                          style: AppTypography.cairo(
+                            fontSize: 12,
+                            color: _minimizeToTray ? null : AppColors.warning,
+                          ),
+                        ),
+                        value: _minimizeToTray,
+                        activeThumbColor: AppColors.primary,
+                        onChanged: (val) async {
+                          setState(() => _minimizeToTray = val);
+                          final storage = await StorageService.getInstance();
+                          await storage.setMinimizeToTrayOnClose(val);
+                          await SystemNotificationService.instance.syncDesktopTrayBehavior();
+                        },
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.power_settings_new_rounded, color: AppColors.error),
+                        title: Text('إنهاء سَكِينة بالكامل', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                        subtitle: Text('إيقاف البرنامج وتنبيهاته حتى تفتحه مرة أخرى', style: AppTypography.cairo(fontSize: 12)),
+                        onTap: _confirmQuit,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -518,6 +607,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           }
                         },
                       ),
+                      if (QuranAudioService.reciterQualityNotes[_selectedReciter] case final note?) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.textMuted),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                note,
+                                style: AppTypography.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const Divider(height: 24),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -551,6 +656,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 8),
+              const AlertHealthBanner(showBatteryTip: true),
               Card(
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: Column(
@@ -628,9 +734,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const Divider(height: 1),
                     SwitchListTile(
-                      secondary: const Icon(Icons.notifications_active_rounded, color: AppColors.primary),
-                      title: Text('شريط الأذكار والتنبيهات الدورية', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('عرض وإرسال أذكار خفيفة دورياً دون مقاطعة العمل', style: AppTypography.cairo(fontSize: 12)),
+                      secondary: const Icon(Icons.view_carousel_rounded, color: AppColors.primary),
+                      title: Text('شريط الأذكار في الرئيسية', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('ذِكر يتبدّل داخل التطبيق فقط، دون إشعارات', style: AppTypography.cairo(fontSize: 12)),
                       value: _floatingAthkar,
                       activeThumbColor: AppColors.primary,
                       onChanged: (val) async {
@@ -647,7 +753,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'تكرار الظهور والتنبيه: كل ${ArabicUtils.toArabicDigits(_floatingInterval)} دقيقة',
+                              'تبديل الذِّكر في الشريط: كل ${ArabicUtils.toArabicDigits(_floatingInterval)} دقيقة',
                               style: AppTypography.cairo(fontSize: 13, fontWeight: FontWeight.bold),
                             ),
                             Slider(
@@ -668,6 +774,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     ],
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      key: const ValueKey('athkar_notifications_switch'),
+                      secondary: const Icon(Icons.notifications_active_rounded, color: AppColors.primary),
+                      title: Text('إشعارات أذكار دورية', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                        _athkarNotifications
+                            ? 'إشعار بذِكر كل ${_athkarIntervalLabel(_athkarNotificationInterval)} أثناء عمل التطبيق'
+                            : 'متوقفة. عند تفعيلها يصل إشعار بذِكر على فترات تختارها',
+                        style: AppTypography.cairo(fontSize: 12),
+                      ),
+                      value: _athkarNotifications,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (val) async {
+                        setState(() => _athkarNotifications = val);
+                        final storage = await StorageService.getInstance();
+                        await storage.setAthkarNotificationsEnabled(val);
+                        // Count the interval from now, not from an old send.
+                        await storage.setLastSystemDhikrNotificationMs(0);
+                      },
+                    ),
+                    if (_athkarNotifications)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final m in StorageService.athkarNotificationIntervals)
+                              ChoiceChip(
+                                label: Text(
+                                  _athkarIntervalLabel(m),
+                                  style: AppTypography.cairo(fontSize: 11.5),
+                                ),
+                                selected: _athkarNotificationInterval == m,
+                                selectedColor: AppColors.primary.withValues(alpha: 0.2),
+                                onSelected: (_) async {
+                                  setState(() => _athkarNotificationInterval = m);
+                                  final storage = await StorageService.getInstance();
+                                  await storage.setAthkarNotificationIntervalMinutes(m);
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.send_rounded, color: AppColors.goldDark),
@@ -725,7 +876,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ListTile(
                       leading: const Icon(Icons.backup_rounded, color: AppColors.primary),
                       title: Text('تصدير نسخة احتياطية (JSON)', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('حفظ الفواصل والملاحظات وخطة الختمة والإعدادات', style: AppTypography.cairo(fontSize: 12)),
+                      subtitle: Text(
+                        BackupFileService.usesSystemPicker
+                            ? 'حفظ الفواصل والملاحظات وخطة الختمة والإعدادات في ملف تختار مكانه'
+                            : 'حفظ الفواصل والملاحظات وخطة الختمة والإعدادات في «المستندات/Sakeenah»',
+                        style: AppTypography.cairo(fontSize: 12),
+                      ),
                       trailing: const Icon(Icons.download_rounded, size: 18),
                       onTap: _exportBackup,
                     ),
@@ -760,7 +916,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ListTile(
                       leading: const Icon(Icons.restore_rounded, color: AppColors.goldDark),
                       title: Text('استعادة نسخة احتياطية (JSON)', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('استيراد بياناتك السابقة بنقرة واحدة', style: AppTypography.cairo(fontSize: 12)),
+                      subtitle: Text('من ملف نسخة احتياطية أو بلصق محتواها', style: AppTypography.cairo(fontSize: 12)),
                       trailing: const Icon(Icons.upload_rounded, size: 18),
                       onTap: _importBackup,
                     ),
@@ -768,7 +924,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ListTile(
                       leading: const Icon(Icons.restore_page_rounded, color: AppColors.warning),
                       title: Text('بدء ختمة جديدة من البداية', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('إعادة ضبط علامة القراءة لسورة الفاتحة الآية ١', style: AppTypography.cairo(fontSize: 12)),
+                      subtitle: Text('موضع القراءة وخطة الختمة يبدآن من الفاتحة', style: AppTypography.cairo(fontSize: 12)),
                       trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
                       onTap: () async {
                         final confirmed = await showDialog<bool>(
@@ -776,7 +932,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           builder: (ctx) => AlertDialog(
                             title: Text('تأكيد بدء ختمة جديدة', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
                             content: Text(
-                              'هل أنت متأكد من رغبتك في إعادة موضع الختمة إلى بداية المصحف الشريف؟',
+                              'سيعود موضع القراءة ومتابعة الورد إلى أول المصحف (الفاتحة، صفحة ١). وإن كانت لديك خطة ختمة فستبدأ من اليوم بالمدة نفسها، ويبقى سجل الأيام السابقة كما هو.',
                               style: AppTypography.cairo(),
                             ),
                             actions: [
@@ -795,7 +951,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                         if (confirmed == true) {
                           final storage = await StorageService.getInstance();
-                          await storage.saveBookmark(surah: 1, ayah: 1, page: 1);
+                          await storage.restartKhatmahFromBeginning();
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -943,19 +1099,81 @@ class _ImportBackupDialog extends StatefulWidget {
   State<_ImportBackupDialog> createState() => _ImportBackupDialogState();
 }
 
+/// Returns the backup's JSON text: read from a picked file (Android), a
+/// backup found on disk (desktop), a pasted file path, or pasted text.
 class _ImportBackupDialogState extends State<_ImportBackupDialog> {
   late final TextEditingController _controller;
+  late final Future<List<BackupFileEntry>> _foundBackups;
+  bool _busy = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController();
+    _foundBackups = BackupFileService.listBackups();
   }
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickFile() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final text = await BackupFileService.pickBackupText();
+      if (!mounted) return;
+      if (text != null) {
+        Navigator.pop(context, text);
+        return;
+      }
+      setState(() => _busy = false);
+    } on BackupReadException {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'تعذّرت قراءة الملف المختار.';
+      });
+    }
+  }
+
+  Future<void> _useFile(String path) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final text = await BackupFileService.readBackupFile(path);
+    if (!mounted) return;
+    if (text != null) {
+      Navigator.pop(context, text);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = 'تعذّرت قراءة الملف: ${path.trim()}';
+    });
+  }
+
+  Future<void> _submit() async {
+    final raw = _controller.text.trim();
+    if (raw.isEmpty) return;
+    // A pasted path to the .json file works as well as its content.
+    if (!raw.startsWith('{') && raw.toLowerCase().replaceAll('"', '').endsWith('.json')) {
+      await _useFile(raw);
+      return;
+    }
+    Navigator.pop(context, raw);
+  }
+
+  String _formatEntry(BackupFileEntry e) {
+    final d = e.modified;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}/${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
   }
 
   @override
@@ -969,15 +1187,82 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
         constraints: const BoxConstraints(maxWidth: 440),
         child: SizedBox(
           width: double.maxFinite,
-          child: TextField(
-            controller: _controller,
-            maxLines: 8,
-            decoration: InputDecoration(
-              hintText: 'الصق محتوى ملف النسخة الاحتياطية JSON هنا...',
-              hintStyle: AppTypography.cairo(fontSize: 12),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (BackupFileService.usesSystemPicker) ...[
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: _busy ? null : _pickFile,
+                    icon: const Icon(Icons.folder_open_rounded),
+                    label: Text('اختيار ملف النسخة الاحتياطية',
+                        style: AppTypography.cairo(fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                FutureBuilder<List<BackupFileEntry>>(
+                  future: _foundBackups,
+                  builder: (context, snap) {
+                    final list = snap.data ?? const <BackupFileEntry>[];
+                    if (list.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('نسخ احتياطية على هذا الجهاز:',
+                            style: AppTypography.cairo(
+                                fontSize: 12.5, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        for (final e in list.take(6))
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.description_outlined,
+                                color: AppColors.primary),
+                            title: Text(
+                              ArabicUtils.toArabicDigits(_formatEntry(e)),
+                              style: AppTypography.cairo(
+                                  fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              e.path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textDirection: TextDirection.ltr,
+                              style: AppTypography.cairo(fontSize: 10.5),
+                            ),
+                            onTap: _busy ? null : () => _useFile(e.path),
+                          ),
+                        const Divider(height: 16),
+                      ],
+                    );
+                  },
+                ),
+                TextField(
+                  controller: _controller,
+                  maxLines: 6,
+                  decoration: InputDecoration(
+                    hintText: BackupFileService.usesSystemPicker
+                        ? 'أو الصق محتوى النسخة الاحتياطية هنا...'
+                        : 'أو الصق محتوى النسخة الاحتياطية، أو مسار ملفها (.json)...',
+                    hintStyle: AppTypography.cairo(fontSize: 12),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(_error!,
+                      style: AppTypography.cairo(
+                          fontSize: 12, color: AppColors.error)),
+                ],
+              ],
             ),
           ),
         ),
@@ -989,7 +1274,7 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-          onPressed: () => Navigator.pop(context, _controller.text),
+          onPressed: _busy ? null : _submit,
           child: Text('استعادة', style: AppTypography.cairo(color: Colors.white)),
         ),
       ],

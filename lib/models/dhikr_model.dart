@@ -28,6 +28,11 @@ class DhikrModel {
     }
   }
 
+  /// Takes back one count (a mistaken tap).
+  void decrement() {
+    if (currentCount > 0) currentCount--;
+  }
+
   void reset() {
     currentCount = 0;
   }

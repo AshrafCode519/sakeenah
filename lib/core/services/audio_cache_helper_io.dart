@@ -82,6 +82,19 @@ class AudioCacheHelper {
     return dir;
   }
 
+  /// Whether a finished download is whole: more than a stub, and as long as
+  /// the server's Content-Length said when it sent one ([expected] <= 0
+  /// when it did not).
+  static bool isCompleteDownload({
+    required int received,
+    required int expected,
+    int minimumBytes = 4097,
+  }) {
+    if (received < minimumBytes) return false;
+    if (expected > 0 && received < expected) return false;
+    return true;
+  }
+
   static bool _isValidAudioContentType(String? contentType) {
     if (contentType == null || contentType.trim().isEmpty) return true;
     final ct = contentType.toLowerCase();
@@ -145,7 +158,11 @@ class AudioCacheHelper {
           .timeout(const Duration(seconds: 20));
       if (response.statusCode == 200 &&
           _isValidAudioContentType(response.headers['content-type']) &&
-          response.bodyBytes.length > 512) {
+          isCompleteDownload(
+            received: response.bodyBytes.length,
+            expected: response.contentLength ?? 0,
+            minimumBytes: 513,
+          )) {
         await partFile.writeAsBytes(response.bodyBytes, flush: true);
         final target = File(finalPath);
         if (await target.exists()) await target.delete();
@@ -305,7 +322,9 @@ class AudioCacheHelper {
       await fileSink.close();
       sink = null;
 
-      if (received <= 4096) {
+      // A dropped connection can end the stream early without an error;
+      // such a file would play cut off, so it is not kept.
+      if (!isCompleteDownload(received: received, expected: totalBytes)) {
         if (await partFile.exists()) await partFile.delete();
         return false;
       }

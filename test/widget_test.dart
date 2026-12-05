@@ -33,7 +33,7 @@ void main() {
 
   testWidgets('Sakeenah App smoke test', (WidgetTester tester) async {
     StorageService.resetForTests();
-    SharedPreferences.setMockInitialValues({'auto_check_updates': false});
+    SharedPreferences.setMockInitialValues({'auto_check_updates': false, 'prayer_location_confirmed_v1': true});
     await tester.pumpWidget(const SakeenahApp(initialIsDark: false));
     await tester.pumpAndSettle();
     expect(find.text('سَكِينة'), findsOneWidget);
@@ -43,7 +43,7 @@ void main() {
   testWidgets('Sakeenah renders NavigationRail on wide desktop viewports',
       (WidgetTester tester) async {
     StorageService.resetForTests();
-    SharedPreferences.setMockInitialValues({'auto_check_updates': false});
+    SharedPreferences.setMockInitialValues({'auto_check_updates': false, 'prayer_location_confirmed_v1': true});
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -214,7 +214,11 @@ void main() {
       await storage.markQuranPageRead(1);
       await storage.markQuranPageRead(25);
       expect(storage.dailyQuranPages, 2);
-      expect(storage.getKhatmahPlan()?.currentPage, 25);
+      // Viewing pages fills the daily ring but does not move the Khatmah.
+      expect(storage.getKhatmahPlan()?.currentPage, 1);
+      expect(await storage.creditKhatmahPageRead(25), isFalse);
+      expect(await storage.creditKhatmahPageRead(1), isTrue);
+      expect(storage.getKhatmahPlan()?.currentPage, 2);
       expect(storage.getCurrentStreakDays(), 1);
       expect(storage.getLongestStreakDays(), 1);
 
@@ -242,7 +246,7 @@ void main() {
       expect(freshStorage.selectedReciter, 'ar.husary');
       expect(freshStorage.getBookmarks().length, 1);
       expect(freshStorage.getAyahNote(262), 'تدبر آية الكرسي');
-      expect(freshStorage.getKhatmahPlan()?.currentPage, 25);
+      expect(freshStorage.getKhatmahPlan()?.currentPage, 2);
     });
   });
 
@@ -351,8 +355,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final storage = await StorageService.getInstance();
       await storage.setSystemNotificationsEnabled(true);
-      await storage.setFloatingAthkarEnabled(true);
-      await storage.setFloatingInterval(15);
+      await storage.setAthkarNotificationsEnabled(true);
+      await storage.setAthkarNotificationIntervalMinutes(30);
       await storage.setPrayerNotificationsEnabled(true);
 
       final sent = <Map<String, String>>[];
@@ -405,7 +409,7 @@ void main() {
       expect(sent.length, 1);
 
       await SystemNotificationService.instance.checkAndDispatchDueNotifications(
-        nowOverride: t0.add(const Duration(minutes: 16)),
+        nowOverride: t0.add(const Duration(minutes: 31)),
         dispatcher: fakeDispatcher,
         prayersOverride: prayers,
       );
@@ -418,7 +422,7 @@ void main() {
     testWidgets('renders custom emerald title bar on Windows and controls window',
         (WidgetTester tester) async {
       StorageService.resetForTests();
-      SharedPreferences.setMockInitialValues({'auto_check_updates': false});
+      SharedPreferences.setMockInitialValues({'auto_check_updates': false, 'prayer_location_confirmed_v1': true});
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -594,7 +598,7 @@ void main() {
         'SurahReaderScreen keeps AppBar title visible and MiniAudioBar above system navbar on 360px phone',
         (WidgetTester tester) async {
       StorageService.resetForTests();
-      SharedPreferences.setMockInitialValues({'auto_check_updates': false});
+      SharedPreferences.setMockInitialValues({'auto_check_updates': false, 'prayer_location_confirmed_v1': true});
       await Quran15LinesService.instance.init();
 
       tester.view.physicalSize = const Size(360, 760);

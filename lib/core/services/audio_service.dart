@@ -3,8 +3,18 @@ import 'package:flutter/foundation.dart';
 import '../../data/quran_data.dart';
 import 'audio_cache_helper.dart';
 import 'desktop_window_service.dart';
+import 'media_session_bridge.dart';
 import 'quran_15_lines_service.dart';
 import 'storage_service.dart';
+
+/// A playback failure the UI should tell the user about.
+class AudioPlaybackError {
+  /// Grows with every failure, so two identical messages are both noticed.
+  final int id;
+  final String message;
+
+  const AudioPlaybackError(this.id, this.message);
+}
 
 class QuranAudioService {
   static final QuranAudioService _instance = QuranAudioService._internal();
@@ -35,6 +45,30 @@ class QuranAudioService {
   final ValueNotifier<double> surahPlaybackProgress = ValueNotifier<double>(0.0);
   final ValueNotifier<String> reciterNotifier = ValueNotifier<String>(defaultReciterId);
 
+  /// The latest playback failure (no connection, server error...). The app
+  /// shows it as a message; before this, failures were only logged.
+  final ValueNotifier<AudioPlaybackError?> playbackError =
+      ValueNotifier<AudioPlaybackError?>(null);
+  int _errorSeq = 0;
+  DateTime? _lastErrorAt;
+
+  static const String recitationErrorMessage =
+      'تعذّر تشغيل التلاوة. تحقق من اتصالك بالإنترنت، أو نزّل السورة من «مكتبة التلاوات» لتستمع إليها دون إنترنت.';
+  static const String radioErrorMessage =
+      'تعذّر تشغيل إذاعة القرآن الكريم. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.';
+
+  void _reportPlaybackError(String message) {
+    final now = DateTime.now();
+    final last = _lastErrorAt;
+    // One failure can surface twice (thrown by play() and on the event
+    // stream); show it once.
+    if (last != null && now.difference(last) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastErrorAt = now;
+    playbackError.value = AudioPlaybackError(++_errorSeq, message);
+  }
+
   Duration _currentTrackDuration = Duration.zero;
   final Set<String> _prefetchInFlight = {};
   int _playSeq = 0;
@@ -42,6 +76,15 @@ class QuranAudioService {
 
   String get selectedReciter => reciterNotifier.value;
   set selectedReciter(String value) => reciterNotifier.value = value;
+
+  /// Shown under the reciter picker when the per-ayah audio is low quality.
+  /// Al-Banna's verse-by-verse recordings exist only at 32 kbps (the sole
+  /// everyayah.com folder; other ayah CDNs do not serve him), while his
+  /// whole-surah recordings (mp3quran) are full quality.
+  static const Map<String, String> reciterQualityNotes = {
+    'banna.egypt_radio':
+        'تلاوة الآيات منفردةً بجودة ٣٢ ك.ب/ث، وهي أعلى جودة متاحة لهذا التسجيل. للاستماع بجودة أعلى شغّل "السورة كاملة".',
+  };
 
   static const Map<String, String> availableReciters = {
     'banna.egypt_radio': 'الشيخ محمود علي البنا (الإذاعة المصرية)',
@@ -81,8 +124,42 @@ class QuranAudioService {
       }
     });
     p.onPlayerComplete.listen((_) => _handleAyahCompleted());
+    // Failures while a source loads or streams arrive as stream errors.
+    p.eventStream.listen(
+      (_) {},
+      onError: (Object e, [StackTrace? _]) {
+        debugPrint('Audio player error: $e');
+        final wasRadio = isLiveRadioPlaying.value;
+        final hadSomething = currentAyahPlaying.value != null ||
+            activeStreamTitle.value != null;
+        if (!hadSomething) return;
+        _reportPlaybackError(
+          wasRadio ? radioErrorMessage : recitationErrorMessage,
+        );
+        stop();
+      },
+    );
     _player = p;
+    _configureForBackgroundPlayback(p);
     return p;
+  }
+
+  /// Keeps the CPU awake while reciting with the screen off (Android), so
+  /// continuous recitation is not cut by the device going to sleep.
+  void _configureForBackgroundPlayback(AudioPlayer p) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    p
+        .setAudioContext(
+          AudioContext(
+            android: const AudioContextAndroid(
+              stayAwake: true,
+              contentType: AndroidContentType.music,
+              usageType: AndroidUsageType.media,
+              audioFocus: AndroidAudioFocus.gain,
+            ),
+          ),
+        )
+        .catchError((Object e) => debugPrint('setAudioContext error: $e'));
   }
 
   AudioPlayer _ensureAlertPlayer() {
@@ -99,6 +176,45 @@ class QuranAudioService {
       selectedReciter = defaultReciterId;
     }
     DesktopWindowService.onMediaCommand = handleMediaCommand;
+    MediaSessionBridge.attach(
+      changes: Listenable.merge([
+        isPlaying,
+        isPaused,
+        currentAyahPlaying,
+        activeStreamTitle,
+        reciterNotifier,
+      ]),
+      describe: describeMediaSession,
+      onCommand: handleMediaCommand,
+    );
+  }
+
+  /// What the Android playback notification / lock screen shows, or null
+  /// when nothing is loaded.
+  @visibleForTesting
+  MediaSessionState? describeMediaSession() {
+    final stream = activeStreamTitle.value;
+    final ayah = currentAyahPlaying.value;
+    if (stream == null && ayah == null) return null;
+    // Between two ayahs the player is briefly neither playing nor paused;
+    // only an explicit pause shows as paused.
+    final playing = !isPaused.value;
+    if (stream != null) {
+      return MediaSessionState(
+        title: stream,
+        subtitle: 'سَكِينة',
+        isPlaying: playing,
+        canSkip: false,
+      );
+    }
+    final ref = Quran15LinesService.getSurahAndAyahFromGlobal(ayah!);
+    final surah = QuranData.allSurahs[(ref.surahNumber - 1).clamp(0, 113)];
+    return MediaSessionState(
+      title: 'سورة ${surah.name} • الآية ${ref.ayahNumberInSurah}',
+      subtitle: availableReciters[selectedReciter] ?? 'سَكِينة',
+      isPlaying: playing,
+      canSkip: true,
+    );
   }
 
   Future<void> handleMediaCommand(String command) async {
@@ -189,6 +305,9 @@ class QuranAudioService {
   String buildAyahUrl(int globalAyahNumber) =>
       _buildAyahUrlFor(selectedReciter, globalAyahNumber);
 
+  String buildAyahUrlForReciter(String reciter, int globalAyahNumber) =>
+      _buildAyahUrlFor(reciter, globalAyahNumber);
+
   /// Official Egyptian Radio Mujawwad recording of Sheikh Mahmoud Ali Al-Banna (114 surahs).
   String buildSurahEgyptianRadioUrl(int surahNumber) {
     final s = surahNumber.clamp(1, 114).toString().padLeft(3, '0');
@@ -245,7 +364,10 @@ class QuranAudioService {
       await player.play(UrlSource(buildSurahEgyptianRadioUrl(clampedSurah)));
     } catch (e) {
       debugPrint('Surah Egyptian Radio playback error: $e');
-      if (seq == _playSeq) await stop();
+      if (seq == _playSeq) {
+        _reportPlaybackError(recitationErrorMessage);
+        await stop();
+      }
     }
   }
 
@@ -277,7 +399,10 @@ class QuranAudioService {
       await player.play(UrlSource(egyptianQuranRadioLiveUrl));
     } catch (e) {
       debugPrint('Cairo Quran Radio stream error: $e');
-      if (seq == _playSeq) await stop();
+      if (seq == _playSeq) {
+        _reportPlaybackError(radioErrorMessage);
+        await stop();
+      }
     }
   }
 
@@ -359,6 +484,7 @@ class QuranAudioService {
     } catch (e) {
       debugPrint('Audio playback error: $e');
       if (seq == _playSeq) {
+        _reportPlaybackError(recitationErrorMessage);
         isPlaying.value = false;
         isPaused.value = false;
         currentAyahPlaying.value = null;
@@ -461,7 +587,10 @@ class QuranAudioService {
       if (expectedSeq != _playSeq) return;
       await player.play(UrlSource(_buildAyahUrlFor(reciterSnapshot, active)));
     } catch (_) {
-      if (expectedSeq == _playSeq) await stop();
+      if (expectedSeq == _playSeq) {
+        _reportPlaybackError(recitationErrorMessage);
+        await stop();
+      }
     }
   }
 

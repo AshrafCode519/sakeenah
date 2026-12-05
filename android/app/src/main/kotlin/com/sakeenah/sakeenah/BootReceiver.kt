@@ -10,7 +10,10 @@ class BootReceiver : BroadcastReceiver() {
         if (action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED ||
-            action == Intent.ACTION_MY_PACKAGE_REPLACED
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            // Sent when the user grants "Alarms & reminders": re-register the
+            // stored alarms so they fire at the exact minute from now on.
+            action == ACTION_EXACT_ALARM_PERMISSION_CHANGED
         ) {
             val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             val enabled = prefs.getBoolean("flutter.system_notifications_enabled", true) &&
@@ -21,5 +24,10 @@ class BootReceiver : BroadcastReceiver() {
                 AlarmScheduler.rescheduleStoredAlarms(context)
             }
         }
+    }
+
+    companion object {
+        const val ACTION_EXACT_ALARM_PERMISSION_CHANGED =
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
     }
 }

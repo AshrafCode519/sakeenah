@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/services/audio_service.dart';
@@ -11,9 +12,11 @@ import '../core/theme/app_colors.dart';
 import '../core/theme/app_typography.dart';
 import '../core/utils/arabic_numbers.dart';
 import '../data/athkar_data.dart';
+import '../data/daily_ayat.dart';
 import '../data/locations_data.dart';
 import '../data/quran_data.dart';
 import '../models/app_update_info.dart';
+import '../models/ayah_model.dart';
 import '../models/location_model.dart';
 import 'athkar/athkar_categories_screen.dart';
 import 'athkar/athkar_reader_screen.dart';
@@ -24,6 +27,7 @@ import 'quran/ayah_card_screen.dart';
 import 'quran/quran_index_screen.dart';
 import 'quran/surah_reader_screen.dart';
 import 'settings/settings_screen.dart';
+import 'widgets/first_run_flow.dart';
 import 'widgets/floating_athkar_banner.dart';
 import 'widgets/islamic_header_card.dart';
 import 'widgets/mini_audio_bar.dart';
@@ -39,7 +43,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentNavIndex = 0;
   bool _morningDone = false;
   bool _eveningDone = false;
@@ -49,19 +53,38 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _khatmahPercent;
   int _bookmarkSurah = 1;
   int _bookmarkAyah = 1;
+
+  /// Where "continue reading" opens: the last page the reader showed, or the
+  /// bookmark if the reader was never opened.
+  int? _resumePage;
   bool _floatingAthkarEnabled = true;
   int _floatingIntervalMinutes = 15;
   int _hijriOffsetDays = 0;
   LocationModel _currentLocation = LocationsData.allLocations.first;
   PrayerTimeItem? _nextPrayer;
+  List<PrayerTimeItem> _todayPrayers = const [];
+  List<PrayerTimeItem> _tomorrowPrayers = const [];
+  String _prayersDateKey = '';
+  String _prayersPlaceKey = '';
+  bool _fetchingTomorrow = false;
+  AyahModel _dailyAyah = QuranData.dailyHeartTranquilityAyah;
   AppUpdateInfo? _availableUpdate;
   bool _updateBannerDismissed = false;
+
+  /// Keeps the next-prayer pill and the Hijri date current while the home
+  /// screen stays open.
+  Timer? _clockTimer;
+
+  /// Tabs opened so far. They stay alive (scroll, search, counters) when
+  /// another tab is shown, and are only built on first visit.
+  final Set<int> _visitedTabs = {0};
 
   @override
   void initState() {
     super.initState();
     _loadState();
     _checkUpdatesQuietly();
+    _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) => _tickClock());
     DesktopWindowService.navigationRefreshTick
         .addListener(_onDesktopNavigationReturn);
     SystemNotificationService.instance.onInAppFallbackNotification =
@@ -77,10 +100,25 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     };
     SystemNotificationService.instance.attach();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      FirstRunFlow.run(context, onLocationChanged: _loadState);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Keeps the 30-day alarm plan rolling for apps left in the background.
+      SystemNotificationService.instance.refreshAlarmsIfStale();
+    }
   }
 
   @override
   void dispose() {
+    _clockTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     DesktopWindowService.navigationRefreshTick
         .removeListener(_onDesktopNavigationReturn);
     SystemNotificationService.instance.onInAppFallbackNotification = null;
@@ -105,12 +143,69 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final shouldShow = await UpdateService.shouldAutoPrompt(result.updateInfo!);
+    final storage = await StorageService.getInstance();
     if (!mounted) return;
     DesktopWindowService.availableUpdate.value =
         shouldShow ? result.updateInfo : null;
     setState(() {
       _availableUpdate = shouldShow ? result.updateInfo : null;
+      // Closed once for this version: stays closed after a restart. A newer
+      // version shows the banner again.
+      _updateBannerDismissed = shouldShow &&
+          storage.dismissedUpdateBannerVersion == result.updateInfo!.version;
     });
+  }
+
+  Future<void> _dismissUpdateBanner(AppUpdateInfo update) async {
+    setState(() => _updateBannerDismissed = true);
+    final storage = await StorageService.getInstance();
+    await storage.setDismissedUpdateBannerVersion(update.version);
+  }
+
+  /// Every 30 s: a new day reloads everything; otherwise the next prayer is
+  /// recomputed (which also rebuilds the Hijri date when Maghrib passes).
+  void _tickClock() {
+    if (!mounted) return;
+    final now = PrayerTimesService.nowInLocation(_currentLocation);
+    final dayKey = '${now.year}-${now.month}-${now.day}';
+    if (_prayersDateKey.isNotEmpty && dayKey != _prayersDateKey) {
+      _loadState();
+      return;
+    }
+    if (_todayPrayers.isEmpty) return;
+    _ensureTomorrowAfterIsha(now);
+    final next = PrayerTimesService.upcomingPrayer(
+      _todayPrayers,
+      now,
+      tomorrow: _tomorrowPrayers,
+    );
+    if (next?.nameEnglish != _nextPrayer?.nameEnglish ||
+        next?.time != _nextPrayer?.time) {
+      setState(() => _nextPrayer = next);
+    }
+  }
+
+  Future<void> _ensureTomorrowAfterIsha(DateTime now) async {
+    if (_fetchingTomorrow || _tomorrowPrayers.isNotEmpty) return;
+    if (_todayPrayers.any((p) => p.time.isAfter(now))) return;
+    _fetchingTomorrow = true;
+    try {
+      final loc = _currentLocation;
+      final placeKey = _prayersPlaceKey;
+      final tomorrow = await PrayerTimesService.tomorrowPrayerTimes(loc);
+      if (!mounted || placeKey != _prayersPlaceKey) return;
+      setState(() {
+        _tomorrowPrayers = tomorrow;
+        _nextPrayer = PrayerTimesService.upcomingPrayer(
+          _todayPrayers,
+          PrayerTimesService.nowInLocation(loc),
+          tomorrow: tomorrow,
+        );
+      });
+    } catch (_) {
+    } finally {
+      _fetchingTomorrow = false;
+    }
   }
 
   Future<void> _loadState() async {
@@ -141,8 +236,16 @@ class _HomeScreenState extends State<HomeScreen> {
       _khatmahPercent = (khatmah != null && khatmah.isActive)
           ? (khatmah.progressRatio * 100).round()
           : null;
-      _bookmarkSurah = storage.bookmarkSurah;
-      _bookmarkAyah = storage.bookmarkAyah;
+      _resumePage = storage.lastReadPage;
+      if (_resumePage != null) {
+        final start =
+            Quran15LinesService.pageStarts[(_resumePage! - 1).clamp(0, 603)];
+        _bookmarkSurah = start[0];
+        _bookmarkAyah = start[1];
+      } else {
+        _bookmarkSurah = storage.bookmarkSurah;
+        _bookmarkAyah = storage.bookmarkAyah;
+      }
       _floatingAthkarEnabled = storage.floatingAthkarEnabled;
       _floatingIntervalMinutes = storage.floatingIntervalMinutes;
       _hijriOffsetDays = storage.hijriOffsetDays;
@@ -150,12 +253,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final prayers = await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
     if (!mounted || prayers.isEmpty) return;
+    final now = PrayerTimesService.nowInLocation(loc);
+    final dayKey = '${now.year}-${now.month}-${now.day}';
+    final placeKey = '${loc.latitude},${loc.longitude},${loc.methodId}';
     setState(() {
-      _nextPrayer = prayers.firstWhere(
-        (p) => p.isNext,
-        orElse: () => prayers.first,
+      if (dayKey != _prayersDateKey || placeKey != _prayersPlaceKey) {
+        _tomorrowPrayers = const [];
+      }
+      _todayPrayers = prayers;
+      _prayersDateKey = dayKey;
+      _prayersPlaceKey = placeKey;
+      _nextPrayer = PrayerTimesService.upcomingPrayer(
+        prayers,
+        now,
+        tomorrow: _tomorrowPrayers,
       );
+      _dailyAyah = DailyAyat.ayahFor(now);
     });
+    _ensureTomorrowAfterIsha(now);
   }
 
   void _openBookmarkReader() {
@@ -166,8 +281,11 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            SurahReaderScreen(surah: surah, initialAyah: _bookmarkAyah),
+        builder: (_) => SurahReaderScreen(
+          surah: surah,
+          initialAyah: _bookmarkAyah,
+          initialPage: _resumePage,
+        ),
       ),
     ).then((_) => _loadState());
   }
@@ -196,8 +314,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openDailyAyahCard() {
-    final surah = QuranData.allSurahs[12];
-    const ayah = QuranData.dailyHeartTranquilityAyah;
+    final ayah = _dailyAyah;
+    final surah = QuranData.allSurahs[(ayah.surahNumber - 1).clamp(0, 113)];
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -219,9 +337,29 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _selectTab(int idx) {
     if (_currentNavIndex != idx) {
-      setState(() => _currentNavIndex = idx);
+      setState(() {
+        _currentNavIndex = idx;
+        _visitedTabs.add(idx);
+      });
     }
     _loadState();
+  }
+
+  /// The tabs stay alive once opened; hidden ones have their tickers off
+  /// (see TabReactivation) and are not painted.
+  Widget _buildTabs(List<Widget Function()> pages) {
+    return IndexedStack(
+      index: _currentNavIndex,
+      children: [
+        for (int i = 0; i < pages.length; i++)
+          TickerMode(
+            enabled: i == _currentNavIndex,
+            child: _visitedTabs.contains(i)
+                ? pages[i]()
+                : const SizedBox.shrink(),
+          ),
+      ],
+    );
   }
 
   void _openSettings() {
@@ -243,12 +381,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final useDesktopRail = screenWidth >= 820;
     final extendRail = screenWidth >= 1140;
 
-    final pages = [
-      _buildHomeDashboard(context),
-      const QuranIndexScreen(),
-      const AthkarCategoriesScreen(),
-      const MasbahaScreen(),
-      const PrayersScreen(),
+    final pages = <Widget Function()>[
+      () => _buildHomeDashboard(context),
+      () => const QuranIndexScreen(),
+      () => const AthkarCategoriesScreen(),
+      () => const MasbahaScreen(),
+      () => const PrayersScreen(),
     ];
 
     return CallbackShortcuts(
@@ -344,10 +482,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     NavigationRail(
                       extended: extendRail,
                       selectedIndex: _currentNavIndex,
-                      onDestinationSelected: (idx) {
-                        setState(() => _currentNavIndex = idx);
-                        _loadState();
-                      },
+                      onDestinationSelected: _selectTab,
                       backgroundColor:
                           isDark ? AppColors.darkSurface : Colors.white,
                       indicatorColor:
@@ -412,7 +547,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Expanded(
                       child: Column(
                         children: [
-                          Expanded(child: pages[_currentNavIndex]),
+                          Expanded(child: _buildTabs(pages)),
                           MiniAudioBar(onJumpToPlayingAyah: _openPlayingSurah),
                         ],
                       ),
@@ -421,7 +556,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 )
               : Column(
                   children: [
-                    Expanded(child: pages[_currentNavIndex]),
+                    Expanded(child: _buildTabs(pages)),
                     MiniAudioBar(onJumpToPlayingAyah: _openPlayingSurah),
                   ],
                 ),
@@ -429,10 +564,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ? null
               : NavigationBar(
                   selectedIndex: _currentNavIndex,
-                  onDestinationSelected: (idx) {
-                    setState(() => _currentNavIndex = idx);
-                    _loadState();
-                  },
+                  onDestinationSelected: _selectTab,
                   backgroundColor:
                       isDark ? AppColors.darkSurface : Colors.white,
                   indicatorColor:
@@ -494,6 +626,8 @@ class _HomeScreenState extends State<HomeScreen> {
               IslamicHeaderCard(
                 location: _currentLocation,
                 nextPrayerOverride: _nextPrayer,
+                todayPrayers: _todayPrayers.isEmpty ? null : _todayPrayers,
+                dailyAyah: _dailyAyah,
                 bookmarkSurahNumber: _bookmarkSurah,
                 bookmarkAyahNumber: _bookmarkAyah,
                 hijriOffsetDays: _hijriOffsetDays,
@@ -1019,7 +1153,7 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             tooltip: 'إخفاء',
-            onPressed: () => setState(() => _updateBannerDismissed = true),
+            onPressed: () => _dismissUpdateBanner(update),
           ),
         ],
       ),

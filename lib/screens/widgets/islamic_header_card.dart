@@ -4,6 +4,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/theme/islamic_patterns.dart';
 import '../../core/services/prayer_times_service.dart';
 import '../../core/utils/arabic_numbers.dart';
+import '../../models/ayah_model.dart';
 import '../../models/location_model.dart';
 import '../../data/quran_data.dart';
 
@@ -16,6 +17,12 @@ class IslamicHeaderCard extends StatelessWidget {
   final LocationModel? location;
   final PrayerTimeItem? nextPrayerOverride;
 
+  /// Today's times, so the Hijri date turns over at Maghrib.
+  final List<PrayerTimeItem>? todayPrayers;
+
+  /// The verse shown under "آية اليوم"; Ar-Ra'd 13:28 when not given.
+  final AyahModel? dailyAyah;
+
   const IslamicHeaderCard({
     super.key,
     this.onAyahTap,
@@ -25,6 +32,8 @@ class IslamicHeaderCard extends StatelessWidget {
     this.hijriOffsetDays = 0,
     this.location,
     this.nextPrayerOverride,
+    this.todayPrayers,
+    this.dailyAyah,
   });
 
   @override
@@ -32,20 +41,19 @@ class IslamicHeaderCard extends StatelessWidget {
     final now = location != null
         ? PrayerTimesService.nowInLocation(location!)
         : DateTime.now();
+    final prayers = todayPrayers ??
+        PrayerTimesService.getTodayPrayerTimes(location: location, date: now);
     final nextPrayer = nextPrayerOverride ??
-        () {
-          final prayers = PrayerTimesService.getTodayPrayerTimes(location: location, date: now);
-          return prayers.firstWhere((p) => p.isNext, orElse: () => prayers.first);
-        }();
-    final hijriDate =
-        PrayerTimesService.getVerifiedHijriDateForNow(
-          now,
-          offsetDays: hijriOffsetDays,
-        ) ??
-        PrayerTimesService.getApproximateHijriDate(
-          now,
-          offsetDays: hijriOffsetDays,
-        );
+        PrayerTimesService.upcomingPrayer(prayers, now)!;
+    final hijriDate = PrayerTimesService.hijriDateLabel(
+      now,
+      offsetDays: hijriOffsetDays,
+      todayPrayers: prayers,
+    );
+    final ayah = dailyAyah ?? QuranData.dailyHeartTranquilityAyah;
+    final ayahSurahName = QuranData
+        .allSurahs[(ayah.surahNumber - 1).clamp(0, 113)]
+        .name;
 
     final surahName = QuranData.allSurahs.firstWhere(
       (s) => s.number == bookmarkSurahNumber,
@@ -90,16 +98,22 @@ class IslamicHeaderCard extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Expanded(
-                        child: Row(
+                        // The next-prayer pill keeps its natural width; on narrow
+                        // screens or with large system text the star is dropped
+                        // so the date row never overflows.
+                        child: LayoutBuilder(
+                          builder: (context, constraints) => Row(
                           children: [
-                            SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CustomPaint(
-                                painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.2),
+                            if (constraints.maxWidth >= 72) ...[
+                              SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CustomPaint(
+                                  painter: IslamicStarPainter(color: AppColors.gold, strokeWidth: 1.2),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
+                              const SizedBox(width: 8),
+                            ],
                             Flexible(
                               child: Text(
                                 hijriDate,
@@ -113,6 +127,7 @@ class IslamicHeaderCard extends StatelessWidget {
                               ),
                             ),
                           ],
+                        ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -178,8 +193,11 @@ class IslamicHeaderCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '﴿ الَّذِينَ آمَنُوا وَتَطْمَئِنُّ قُلُوبُهُم بِذِكْرِ اللَّهِ ۗ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾',
+                            '﴿ ${ayah.text.trim()} ﴾',
+                            key: const ValueKey('daily_ayah_text'),
                             textAlign: TextAlign.center,
+                            maxLines: 6,
+                            overflow: TextOverflow.ellipsis,
                             style: AppTypography.quran(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
@@ -189,7 +207,8 @@ class IslamicHeaderCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'سورة الرعد - آية ٢٨',
+                            'سورة $ayahSurahName - آية ${ArabicUtils.toArabicDigits(ayah.numberInSurah)}',
+                            key: const ValueKey('daily_ayah_reference'),
                             style: AppTypography.cairo(
                               fontSize: 11,
                               color: AppColors.goldLight.withValues(alpha: 0.8),

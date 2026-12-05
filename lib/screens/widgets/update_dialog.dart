@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_typography.dart';
@@ -114,6 +115,8 @@ class _UpdateDialogState extends State<UpdateDialog> {
               'تعذّر تنزيل حزمة التحديث مباشرة. يمكنك فتح صفحة الإصدار على GitHub.';
         }
       });
+      // Android: go straight to the system installer (it asks to confirm).
+      if (_isAndroid && _downloadedPath != null) await _installAndroidUpdate();
       return;
     }
 
@@ -121,6 +124,29 @@ class _UpdateDialogState extends State<UpdateDialog> {
         ? asset!.downloadUrl
         : widget.updateInfo.htmlUrl;
     await _openUrlWithFallback(urlToOpen);
+  }
+
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<void> _installAndroidUpdate() async {
+    final path = _downloadedPath;
+    if (path == null) return;
+    final status = await UpdateService.installAndroidUpdate(path);
+    if (!mounted || status == 'started') return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          status == 'permission_required'
+              ? 'اسمح لسَكِينة بتثبيت التطبيقات من الصفحة التي فُتحت، ثم عُد واضغط "تثبيت التحديث" مرة أخرى'
+              : 'تعذّر فتح مثبّت التحديث. يمكنك تنزيله من صفحة GitHub',
+          style: AppTypography.cairo(),
+        ),
+        backgroundColor: AppColors.primary,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+      ),
+    );
   }
 
   Future<void> _openUrlWithFallback(String url) async {
@@ -422,6 +448,23 @@ class _UpdateDialogState extends State<UpdateDialog> {
                           ),
                           const SizedBox(height: 8),
                         ],
+                        if (_isAndroid)
+                          ElevatedButton.icon(
+                            key: const ValueKey('install_android_update'),
+                            onPressed: _installAndroidUpdate,
+                            icon: const Icon(Icons.system_update_rounded, size: 18),
+                            label: Text(
+                              'تثبيت التحديث',
+                              style: AppTypography.cairo(fontWeight: FontWeight.bold),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: AppColors.goldLight,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          )
+                        else
                         Row(
                           children: [
                             Expanded(

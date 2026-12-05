@@ -25,6 +25,8 @@ class PlatformUpdater {
 
   static Future<bool> installSilentlyAndExit(String filePath) async => false;
 
+  static Future<String> installAndroidPackage(String filePath) async => 'failed';
+
   static Future<bool> openDownloadedFile(String filePath) async => false;
 
   static Future<bool> openContainingFolder(String filePath) async => false;

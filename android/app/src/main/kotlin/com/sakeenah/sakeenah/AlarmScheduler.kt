@@ -23,6 +23,66 @@ object AlarmScheduler {
     const val GENERAL_CHANNEL_ID = "sakeenah_system_notifications"
     const val PRAYER_CHANNEL_ID = "sakeenah_prayer_alarms_v2"
 
+    const val KIND_PRAYER = "prayer"
+    const val KIND_QIYAM = "qiyam"
+    const val KIND_FASTING = "fasting"
+    const val KIND_REFRESH = "refresh"
+
+    /** Fixed ids used by app versions before 3.2; cancelled on every replace. */
+    private val LEGACY_IDS = 400..408
+
+    data class StoredAlarm(
+        val id: Int,
+        val notifyId: Int,
+        val title: String,
+        val body: String,
+        val triggerAtMs: Long,
+        val kind: String
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("id", id)
+            put("notifyId", notifyId)
+            put("title", title)
+            put("body", body)
+            put("triggerAtMs", triggerAtMs)
+            put("kind", kind)
+        }
+
+        companion object {
+            fun fromJson(obj: JSONObject): StoredAlarm {
+                val id = obj.optInt("id", 400)
+                return StoredAlarm(
+                    id = id,
+                    notifyId = obj.optInt("notifyId", id),
+                    title = obj.optString("title", "سَكِينة"),
+                    body = obj.optString("body", ""),
+                    triggerAtMs = obj.optLong("triggerAtMs", 0L),
+                    kind = obj.optString("kind", "").ifEmpty { inferKind(id) }
+                )
+            }
+
+            fun fromMap(map: Map<*, *>): StoredAlarm? {
+                val id = (map["id"] as? Number)?.toInt() ?: return null
+                val triggerAtMs = (map["triggerAtMs"] as? Number)?.toLong() ?: return null
+                return StoredAlarm(
+                    id = id,
+                    notifyId = (map["notifyId"] as? Number)?.toInt() ?: id,
+                    title = map["title"] as? String ?: "سَكِينة",
+                    body = map["body"] as? String ?: "",
+                    triggerAtMs = triggerAtMs,
+                    kind = (map["kind"] as? String).orEmpty().ifEmpty { inferKind(id) }
+                )
+            }
+        }
+    }
+
+    /** Kind for alarms scheduled by older versions, which only had fixed ids. */
+    fun inferKind(id: Int): String = when (id) {
+        407 -> KIND_QIYAM
+        408 -> KIND_FASTING
+        else -> KIND_PRAYER
+    }
+
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager =
@@ -67,6 +127,26 @@ object AlarmScheduler {
             PackageManager.PERMISSION_GRANTED
     }
 
+    /** Permission granted and notifications not switched off for the whole app. */
+    fun notificationsAllowed(context: Context): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        val manager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            manager.areNotificationsEnabled()
+        } else {
+            true
+        }
+    }
+
+    fun canScheduleExact(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager =
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        return alarmManager.canScheduleExactAlarms()
+    }
+
     fun showNotification(
         context: Context,
         title: String,
@@ -92,12 +172,7 @@ object AlarmScheduler {
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         val contentPendingIntent = if (launchIntent != null) {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            PendingIntent.getActivity(context, id, launchIntent, flags)
+            PendingIntent.getActivity(context, id, launchIntent, updateFlags())
         } else {
             null
         }
@@ -128,6 +203,8 @@ object AlarmScheduler {
         }
     }
 
+    /** Schedules a single alarm (kept for the older one-by-one channel method). */
+    @Synchronized
     fun scheduleAlarm(
         context: Context,
         id: Int,
@@ -139,65 +216,135 @@ object AlarmScheduler {
         if (triggerAtMs <= System.currentTimeMillis()) return false
         val alarmManager =
             context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val alarm = StoredAlarm(id, id, title, body, triggerAtMs, inferKind(id))
+        val ok = setAlarm(context, alarmManager, alarm)
+        if (ok && persist) {
+            val others = loadStoredAlarms(context).filter { it.id != id }
+            writeStoredAlarms(context, others + alarm)
+        }
+        return ok
+    }
 
-        val intent = Intent(context, NotificationAlarmReceiver::class.java).apply {
-            putExtra("title", title)
-            putExtra("body", body)
-            putExtra("id", id)
+    /**
+     * Cancels every alarm this app scheduled (including the fixed ids used by
+     * older versions) and schedules [alarms] instead. Returns how many were set.
+     */
+    @Synchronized
+    fun replaceAll(context: Context, alarms: List<StoredAlarm>): Int {
+        val alarmManager =
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return 0
+
+        val previousIds = loadStoredAlarms(context).map { it.id }.toMutableSet()
+        previousIds.addAll(LEGACY_IDS)
+        val newIds = alarms.map { it.id }.toSet()
+        for (id in previousIds) {
+            // Alarms that are about to be set again are replaced in place.
+            if (id !in newIds) cancelPendingAlarm(context, alarmManager, id)
         }
 
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val now = System.currentTimeMillis()
+        val kept = ArrayList<StoredAlarm>(alarms.size)
+        for (alarm in alarms) {
+            if (alarm.triggerAtMs <= now) {
+                cancelPendingAlarm(context, alarmManager, alarm.id)
+                continue
+            }
+            if (setAlarm(context, alarmManager, alarm)) {
+                kept.add(alarm)
+            }
+        }
+        writeStoredAlarms(context, kept)
+        return kept.size
+    }
+
+    @Synchronized
+    fun cancelAlarm(context: Context, id: Int): Boolean {
+        val alarmManager =
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        cancelPendingAlarm(context, alarmManager, id)
+        forgetAlarm(context, id)
+        return true
+    }
+
+    /** Re-registers stored future alarms, e.g. after a reboot or permission change. */
+    @Synchronized
+    fun rescheduleStoredAlarms(context: Context) {
+        val alarmManager =
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val now = System.currentTimeMillis()
+        val kept = ArrayList<StoredAlarm>()
+        for (alarm in loadStoredAlarms(context)) {
+            if (alarm.triggerAtMs <= now) continue
+            if (setAlarm(context, alarmManager, alarm)) {
+                kept.add(alarm)
+            }
+        }
+        writeStoredAlarms(context, kept)
+    }
+
+    /** Drops an alarm from the stored list once it has fired. */
+    @Synchronized
+    fun forgetAlarm(context: Context, id: Int) {
+        val remaining = loadStoredAlarms(context).filter { it.id != id }
+        writeStoredAlarms(context, remaining)
+    }
+
+    private fun updateFlags(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         } else {
             PendingIntent.FLAG_UPDATE_CURRENT
         }
-        val pendingIntent = PendingIntent.getBroadcast(context, id, intent, flags)
-
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerAtMs,
-                        pendingIntent
-                    )
-                } else {
-                    alarmManager.setAndAllowWhileIdle(
-                        AlarmManager.RTC_WAKEUP,
-                        triggerAtMs,
-                        pendingIntent
-                    )
-                }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMs,
-                    pendingIntent
-                )
-            } else {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
-            }
-        } catch (_: SecurityException) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMs,
-                    pendingIntent
-                )
-            } else {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
-            }
-        }
-
-        if (persist) {
-            saveStoredAlarm(context, id, title, body, triggerAtMs)
-        }
-        return true
     }
 
-    fun cancelAlarm(context: Context, id: Int): Boolean {
-        val alarmManager =
-            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+    private fun buildIntent(context: Context, alarm: StoredAlarm): Intent {
+        return Intent(context, NotificationAlarmReceiver::class.java).apply {
+            putExtra("id", alarm.id)
+            putExtra("notifyId", alarm.notifyId)
+            putExtra("title", alarm.title)
+            putExtra("body", alarm.body)
+            putExtra("kind", alarm.kind)
+        }
+    }
+
+    private fun setAlarm(
+        context: Context,
+        alarmManager: AlarmManager,
+        alarm: StoredAlarm
+    ): Boolean {
+        val pendingIntent =
+            PendingIntent.getBroadcast(context, alarm.id, buildIntent(context, alarm), updateFlags())
+        val t = alarm.triggerAtMs
+        return try {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    !alarmManager.canScheduleExactAlarms() ->
+                    // Without "Alarms & reminders" Android may delay this by minutes.
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pendingIntent)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pendingIntent)
+                else ->
+                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, t, pendingIntent)
+            }
+            true
+        } catch (_: SecurityException) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pendingIntent)
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, t, pendingIntent)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        } catch (_: Exception) {
+            // e.g. the per-app alarm limit was reached.
+            false
+        }
+    }
+
+    private fun cancelPendingAlarm(context: Context, alarmManager: AlarmManager, id: Int) {
         val intent = Intent(context, NotificationAlarmReceiver::class.java)
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
@@ -209,79 +356,28 @@ object AlarmScheduler {
             alarmManager.cancel(existing)
             existing.cancel()
         }
-        removeStoredAlarm(context, id)
-        return true
     }
 
-    fun rescheduleStoredAlarms(context: Context) {
+    private fun loadStoredAlarms(context: Context): List<StoredAlarm> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_ALARMS_JSON, null) ?: return
-        val now = System.currentTimeMillis()
-        val kept = JSONArray()
+        val raw = prefs.getString(KEY_ALARMS_JSON, null) ?: return emptyList()
+        val out = ArrayList<StoredAlarm>()
         try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val triggerAtMs = obj.optLong("triggerAtMs", 0L)
-                if (triggerAtMs <= now) continue
-                val id = obj.optInt("id", 400)
-                val title = obj.optString("title", "سَكِينة")
-                val body = obj.optString("body", "")
-                if (scheduleAlarm(context, id, title, body, triggerAtMs, persist = false)) {
-                    kept.put(obj)
-                }
+                out.add(StoredAlarm.fromJson(obj))
             }
         } catch (_: Exception) {}
-        prefs.edit().putString(KEY_ALARMS_JSON, kept.toString()).apply()
+        return out
     }
 
-    private fun saveStoredAlarm(
-        context: Context,
-        id: Int,
-        title: String,
-        body: String,
-        triggerAtMs: Long
-    ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        val next = JSONArray()
-        try {
-            val raw = prefs.getString(KEY_ALARMS_JSON, null)
-            if (raw != null) {
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    if (obj.optInt("id") == id) continue
-                    if (obj.optLong("triggerAtMs", 0L) > now) {
-                        next.put(obj)
-                    }
-                }
-            }
-        } catch (_: Exception) {}
-
-        val entry = JSONObject().apply {
-            put("id", id)
-            put("title", title)
-            put("body", body)
-            put("triggerAtMs", triggerAtMs)
-        }
-        next.put(entry)
-        prefs.edit().putString(KEY_ALARMS_JSON, next.toString()).apply()
-    }
-
-    private fun removeStoredAlarm(context: Context, id: Int) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_ALARMS_JSON, null) ?: return
-        val next = JSONArray()
-        try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                if (obj.optInt("id") != id) {
-                    next.put(obj)
-                }
-            }
-        } catch (_: Exception) {}
-        prefs.edit().putString(KEY_ALARMS_JSON, next.toString()).apply()
+    private fun writeStoredAlarms(context: Context, alarms: List<StoredAlarm>) {
+        val arr = JSONArray()
+        for (alarm in alarms) arr.put(alarm.toJson())
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ALARMS_JSON, arr.toString())
+            .apply()
     }
 }

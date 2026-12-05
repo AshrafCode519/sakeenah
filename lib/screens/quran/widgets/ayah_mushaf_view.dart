@@ -30,6 +30,10 @@ class AyahMushafView extends StatefulWidget {
   final bool hasNextPage;
   final bool hasPreviousPage;
 
+  /// Called when the page is pinch-zoomed in (true) or back to normal (false),
+  /// so the reader can stop page swipes from fighting with panning.
+  final ValueChanged<bool>? onZoomChanged;
+
   const AyahMushafView({
     super.key,
     required this.pageNumber,
@@ -50,6 +54,7 @@ class AyahMushafView extends StatefulWidget {
     this.onPreviousPage,
     this.hasNextPage = true,
     this.hasPreviousPage = true,
+    this.onZoomChanged,
   });
 
   @override
@@ -59,11 +64,39 @@ class AyahMushafView extends StatefulWidget {
 class _AyahMushafViewState extends State<AyahMushafView> {
   final List<TapGestureRecognizer> _recognizers = [];
   final Set<int> _renderedHintGlobals = {};
+  final TransformationController _zoomController = TransformationController();
+  bool _zoomed = false;
+
+  /// One font scale for every text line of the page, so lines keep the same
+  /// size instead of each being shrunk on its own.
+  String? _pageScaleKey;
+  double _pageScale = 1.0;
+
+  static const double _maxZoom = 3.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _zoomController.addListener(_onZoomTransformChanged);
+  }
 
   @override
   void dispose() {
+    _zoomController.removeListener(_onZoomTransformChanged);
+    _zoomController.dispose();
     _disposeRecognizers();
     super.dispose();
+  }
+
+  void _onZoomTransformChanged() {
+    final zoomed = _zoomController.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed == _zoomed) return;
+    setState(() => _zoomed = zoomed);
+    widget.onZoomChanged?.call(zoomed);
+  }
+
+  void _resetZoom() {
+    _zoomController.value = Matrix4.identity();
   }
 
   void _disposeRecognizers() {
@@ -81,8 +114,6 @@ class _AyahMushafViewState extends State<AyahMushafView> {
 
   @override
   Widget build(BuildContext context) {
-    _disposeRecognizers();
-    _renderedHintGlobals.clear();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final service = Quran15LinesService.instance;
     final lines = service.parsePage(widget.pageNumber);
@@ -171,8 +202,84 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             ),
 
             // 2. إطار صفحة المصحف الشريف ذو الإطار المذهب المزدوج
+            // Pinch to enlarge the page; the button below resets the zoom.
             Expanded(
-              child: Container(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: InteractiveViewer(
+                      transformationController: _zoomController,
+                      minScale: 1.0,
+                      maxScale: _maxZoom,
+                      panEnabled: _zoomed,
+                      clipBehavior: Clip.hardEdge,
+                      child: _buildPageFrame(context, lines, isDark),
+                    ),
+                  ),
+                  if (_zoomed)
+                    PositionedDirectional(
+                      top: 8,
+                      end: 12,
+                      child: Material(
+                        color: AppColors.primary.withValues(alpha: 0.88),
+                        shape: const StadiumBorder(),
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: _resetZoom,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.zoom_out_map_rounded,
+                                    size: 16, color: AppColors.goldLight),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'الحجم الأصلي',
+                                  style: AppTypography.cairo(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            // 3. الشريط السفلي لتقليب الصفحات ورقم الصفحة
+            if (!widget.isSpreadSidePage)
+              _buildPageFooter(isDark)
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
+                  style: AppTypography.cairo(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? AppColors.goldLight : AppColors.goldDark,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPageFrame(
+    BuildContext context,
+    List<MushafLineData> lines,
+    bool isDark,
+  ) {
+    return Container(
                 margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
@@ -204,17 +311,26 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                       ? const Center(
                           child: CircularProgressIndicator(color: AppColors.gold),
                         )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: _buildPageLines(context, lines, widget.pageNumber, isDark),
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            // The text lines (and their tap recognizers) are
+                            // only built here, so reset per-build state here.
+                            _disposeRecognizers();
+                            _renderedHintGlobals.clear();
+                            _updatePageScale(context, lines, constraints, isDark);
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: _buildPageLines(
+                                  context, lines, widget.pageNumber, isDark),
+                            );
+                          },
                         ),
                 ),
-              ),
-            ),
+              );
+  }
 
-            // 3. الشريط السفلي لتقليب الصفحات ورقم الصفحة
-            if (!widget.isSpreadSidePage)
-              Padding(
+  Widget _buildPageFooter(bool isDark) {
+    return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -300,23 +416,82 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                     ),
                   ],
                 ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  '— ${ArabicUtils.toArabicDigits(widget.pageNumber)} —',
-                  style: AppTypography.cairo(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? AppColors.goldLight : AppColors.goldDark,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+              );
+  }
+
+  /// Computes one scale for all text lines of a regular (15-line) page: the
+  /// largest that lets every line fit its slot. Cached per page and size.
+  void _updatePageScale(
+    BuildContext context,
+    List<MushafLineData> lines,
+    BoxConstraints constraints,
+    bool isDark,
+  ) {
+    if (widget.pageNumber <= 2 || !constraints.hasBoundedHeight) {
+      _pageScale = 1.0;
+      return;
+    }
+    final textScaler = MediaQuery.textScalerOf(context);
+    final lineCount = lines.length.clamp(1, 15);
+    final key = [
+      widget.pageNumber,
+      constraints.maxWidth.toStringAsFixed(1),
+      constraints.maxHeight.toStringAsFixed(1),
+      widget.tajweedEnabled,
+      widget.hifzModeEnabled,
+      widget.hifzFirstWordHint,
+      widget.revealedHifzGlobals.length,
+      textScaler.scale(10),
+    ].join('|');
+    if (key == _pageScaleKey) return;
+
+    final slotWidth = constraints.maxWidth - 8; // line padding
+    final slotHeight = constraints.maxHeight / lineCount;
+    final hintTracker = <int>{};
+    double scale = 1.0;
+    for (int i = 0; i < lineCount; i++) {
+      final line = lines[i];
+      if (line.type != MushafLineType.text) continue;
+      final spans = _buildLineSpans(
+        line,
+        isDark,
+        nextLineFirstWord: _firstWordAfterLine(lines, i),
+        fontScale: 1.0,
+        interactive: false,
+        hintTracker: hintTracker,
+      );
+      final painter = TextPainter(
+        text: TextSpan(children: spans),
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.rtl,
+        textScaler: textScaler,
+      )..layout();
+      final w = painter.width;
+      final h = painter.height;
+      painter.dispose();
+      if (w > 0 && slotWidth > 0) scale = scale < slotWidth / w ? scale : slotWidth / w;
+      if (h > 0 && slotHeight > 0) {
+        scale = scale < slotHeight / h ? scale : slotHeight / h;
+      }
+    }
+    _pageScaleKey = key;
+    _pageScale = scale.clamp(0.3, 1.0);
+  }
+
+  String? _firstWordAfterLine(List<MushafLineData> lines, int startIdx) {
+    for (int j = startIdx + 1; j < lines.length; j++) {
+      final nextLine = lines[j];
+      if (nextLine.type != MushafLineType.text) return null;
+      for (final seg in nextLine.segments) {
+        if (seg.isVerseMarker) return null;
+        for (final w in seg.text.trim().split(RegExp(r'\s+'))) {
+          if (w.isNotEmpty && !TajweedParser.isWaqfSymbol(w)) {
+            return w;
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /// Organizes page lines with balanced layout for frontispiece pages 1 & 2 vs normal pages
@@ -336,21 +511,8 @@ class _AyahMushafViewState extends State<AyahMushafView> {
       ];
     }
 
-    String? firstWordAfterLine(int startIdx) {
-      for (int j = startIdx + 1; j < lines.length; j++) {
-        final nextLine = lines[j];
-        if (nextLine.type != MushafLineType.text) return null;
-        for (final seg in nextLine.segments) {
-          if (seg.isVerseMarker) return null;
-          for (final w in seg.text.trim().split(RegExp(r'\s+'))) {
-            if (w.isNotEmpty && !TajweedParser.isWaqfSymbol(w)) {
-              return w;
-            }
-          }
-        }
-      }
-      return null;
-    }
+    String? firstWordAfterLine(int startIdx) =>
+        _firstWordAfterLine(lines, startIdx);
 
     if (pageNumber == 1 || pageNumber == 2) {
       final ornamentCount = lines.where((l) => l.type == MushafLineType.ornamentHeader).length;
@@ -403,6 +565,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
           lineData,
           isDark,
           nextLineFirstWord: firstWordAfterLine(index),
+          fontScale: _pageScale,
         ),
       );
     });
@@ -415,6 +578,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
     bool isDark, {
     bool isFrontispiecePage = false,
     String? nextLineFirstWord,
+    double fontScale = 1.0,
   }) {
     switch (lineData.type) {
       case MushafLineType.ornamentHeader:
@@ -433,6 +597,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
           isDark,
           isFrontispiecePage: isFrontispiecePage,
           nextLineFirstWord: nextLineFirstWord,
+          fontScale: fontScale,
         );
     }
   }
@@ -700,10 +865,52 @@ class _AyahMushafViewState extends State<AyahMushafView> {
     bool isDark, {
     bool isFrontispiecePage = false,
     String? nextLineFirstWord,
+    double fontScale = 1.0,
+  }) {
+    final spans = _buildLineSpans(
+      lineData,
+      isDark,
+      isFrontispiecePage: isFrontispiecePage,
+      nextLineFirstWord: nextLineFirstWord,
+      fontScale: fontScale,
+      interactive: true,
+      hintTracker: _renderedHintGlobals,
+    );
+
+    // The page-wide scale normally makes every line fit already; FittedBox
+    // only guards against rounding differences.
+    return Container(
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.center,
+        child: Text.rich(
+          TextSpan(children: spans),
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.rtl,
+        ),
+      ),
+    );
+  }
+
+  /// The styled spans of one text line. With [interactive] false no tap
+  /// recognizers are created (used to measure the line).
+  List<InlineSpan> _buildLineSpans(
+    MushafLineData lineData,
+    bool isDark, {
+    bool isFrontispiecePage = false,
+    String? nextLineFirstWord,
+    required double fontScale,
+    required bool interactive,
+    required Set<int> hintTracker,
   }) {
     final spans = <InlineSpan>[];
-    final verseFontSize = isFrontispiecePage ? 22.0 : 19.5;
-    final markerFontSize = isFrontispiecePage ? 18.0 : 16.5;
+    final verseFontSize = (isFrontispiecePage ? 22.0 : 19.5) * fontScale;
+    final markerFontSize = (isFrontispiecePage ? 18.0 : 16.5) * fontScale;
+    TapGestureRecognizer? recognizerFor(MushafLineSegment seg) => interactive
+        ? _createRecognizer(() => _triggerAyahSelect(seg))
+        : null;
 
     for (int segIdx = 0; segIdx < lineData.segments.length; segIdx++) {
       final seg = lineData.segments[segIdx];
@@ -754,7 +961,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
                           : (isDark ? AppColors.goldLight : AppColors.goldDark),
               backgroundColor: bgColor,
             ),
-            recognizer: _createRecognizer(() => _triggerAyahSelect(seg)),
+            recognizer: recognizerFor(seg),
           ),
         );
       } else if (widget.hifzModeEnabled &&
@@ -766,13 +973,13 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             fullText.isEmpty ? const <String>[] : fullText.split(RegExp(r'\s+'));
         final segWords =
             seg.text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-        final isStartOfAyah = !_renderedHintGlobals.contains(seg.globalAyahNumber) &&
+        final isStartOfAyah = !hintTracker.contains(seg.globalAyahNumber) &&
             fullWords.isNotEmpty &&
             segWords.isNotEmpty &&
             segWords.first == fullWords.first &&
             seg.text.trim().startsWith(fullWords.first);
 
-        final recognizer = _createRecognizer(() => _triggerAyahSelect(seg));
+        final recognizer = recognizerFor(seg);
         final maskStyle = AppTypography.cairo(
           fontSize: verseFontSize * 0.72,
           color: isDark ? Colors.white30 : Colors.black26,
@@ -780,7 +987,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
         ).copyWith(backgroundColor: bgColor);
 
         if (widget.hifzFirstWordHint && isStartOfAyah) {
-          _renderedHintGlobals.add(seg.globalAyahNumber);
+          hintTracker.add(seg.globalAyahNumber);
           spans.add(
             TextSpan(
               text: '${segWords.first} ',
@@ -822,7 +1029,7 @@ class _AyahMushafViewState extends State<AyahMushafView> {
         );
         final defaultColor =
             isDark ? const Color(0xFFF2F4F3) : const Color(0xFF141F1A);
-        final recognizer = _createRecognizer(() => _triggerAyahSelect(seg));
+        final recognizer = recognizerFor(seg);
         for (final tok in tokens) {
           final ruleColor = TajweedParser.colorForRule(tok.rule, isDark);
           spans.add(
@@ -850,25 +1057,13 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               backgroundColor: bgColor,
               letterSpacing: isFrontispiecePage ? 0.35 : 0.2,
             ),
-            recognizer: _createRecognizer(() => _triggerAyahSelect(seg)),
+            recognizer: recognizerFor(seg),
           ),
         );
       }
     }
 
-    return Container(
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.center,
-        child: Text.rich(
-          TextSpan(children: spans),
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.rtl,
-        ),
-      ),
-    );
+    return spans;
   }
 
   void _triggerAyahSelect(MushafLineSegment seg) {

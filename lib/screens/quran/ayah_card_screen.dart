@@ -142,20 +142,27 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
       });
 
       final isContentUri = savedPath != null && savedPath.startsWith('content://');
+      // On Android the card is in the gallery or where the user chose in the
+      // save dialog; there is no folder to open.
+      final onAndroid = defaultTargetPlatform == TargetPlatform.android;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             savedPath != null
                 ? (isContentUri
                     ? 'تم حفظ البطاقة بدقة عالية في معرض الصور'
-                    : 'تم حفظ البطاقة بدقة عالية في:\n$savedPath')
-                : 'تعذّر حفظ ملف الصورة على هذه المنصة، يمكنك استخدام نسخ النص',
+                    : onAndroid
+                        ? 'تم حفظ البطاقة بدقة عالية:\n$savedPath'
+                        : 'تم حفظ البطاقة بدقة عالية في:\n$savedPath')
+                : onAndroid
+                    ? 'لم تُحفظ البطاقة. يمكنك المحاولة مرة أخرى أو مشاركتها مباشرة'
+                    : 'تعذّر حفظ ملف الصورة على هذه المنصة، يمكنك استخدام نسخ النص',
             style: AppTypography.cairo(fontSize: 12.5),
           ),
           backgroundColor:
               savedPath != null ? AppColors.success : AppColors.warning,
           behavior: SnackBarBehavior.floating,
-          action: (savedPath != null && !isContentUri)
+          action: (savedPath != null && !isContentUri && !onAndroid)
               ? SnackBarAction(
                   label: 'فتح المجلد',
                   textColor: Colors.white,
@@ -511,7 +518,9 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                     ],
                   ],
                 ),
-                if (_lastSavedPath != null && !_lastSavedPath!.startsWith('content://')) ...[
+                if (_lastSavedPath != null &&
+                    !_lastSavedPath!.startsWith('content://') &&
+                    defaultTargetPlatform != TargetPlatform.android) ...[
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: () =>

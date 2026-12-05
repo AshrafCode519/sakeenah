@@ -32,8 +32,13 @@ class PlatformUpdater {
     return 'Desktop';
   }
 
+  /// Desktop downloads the installer to Downloads; Android downloads the APK
+  /// into the app's cache and hands it to the system installer.
   static bool get supportsDirectDownload =>
-      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+      Platform.isLinux ||
+      Platform.isWindows ||
+      Platform.isMacOS ||
+      Platform.isAndroid;
 
   static bool get supportsSilentInstall =>
       Platform.isWindows && _isInstalledViaSetup();
@@ -145,6 +150,28 @@ class PlatformUpdater {
   }
 
   static Future<Directory> _resolveDownloadDirectory() async {
+    if (Platform.isAndroid) {
+      // cache/updates: shared with the installer through the FileProvider;
+      // MainActivity only installs APKs from this folder.
+      final dirs =
+          await _androidChannel.invokeMapMethod<String, String>('getStoragePaths');
+      final cache = dirs?['cacheDir'];
+      if (cache == null || cache.isEmpty) {
+        throw StateError('No cache directory');
+      }
+      final updates = Directory('$cache${Platform.pathSeparator}updates');
+      if (await updates.exists()) {
+        // Keep only the APK being downloaded now.
+        await for (final old in updates.list()) {
+          try {
+            await old.delete(recursive: true);
+          } catch (_) {}
+        }
+      } else {
+        await updates.create(recursive: true);
+      }
+      return updates;
+    }
     final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
     if (home != null && home.isNotEmpty) {
       final downloads = Directory('$home${Platform.pathSeparator}Downloads');
@@ -203,6 +230,13 @@ class PlatformUpdater {
       await fileSink.flush();
       await fileSink.close();
       sink = null;
+
+      // A connection dropped mid-way can end the stream without an error.
+      final expected = response.contentLength ?? 0;
+      if (received == 0 || (expected > 0 && received < expected)) {
+        if (await partFile.exists()) await partFile.delete();
+        return null;
+      }
 
       final targetFile = File(finalPath);
       if (await targetFile.exists()) await targetFile.delete();
@@ -267,10 +301,28 @@ class PlatformUpdater {
     }
   }
 
+  /// Android: hands a downloaded APK to the system installer. Returns
+  /// "started", "permission_required" (the "install unknown apps" page was
+  /// opened) or "failed".
+  static Future<String> installAndroidPackage(String filePath) async {
+    if (!Platform.isAndroid) return 'failed';
+    try {
+      final status = await _androidChannel
+          .invokeMethod<String>('installApk', {'path': filePath});
+      return status ?? 'failed';
+    } catch (e) {
+      debugPrint('APK install error: $e');
+      return 'failed';
+    }
+  }
+
   static Future<bool> openDownloadedFile(String filePath) async {
     try {
       final absPath = File(filePath).absolute.path;
       if (!await File(absPath).exists()) return false;
+      if (Platform.isAndroid) {
+        return await installAndroidPackage(absPath) == 'started';
+      }
       if (Platform.isLinux) {
         await Process.start('xdg-open', [absPath],
             mode: ProcessStartMode.detached);

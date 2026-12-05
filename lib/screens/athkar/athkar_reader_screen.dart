@@ -95,7 +95,37 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
     }
   }
 
+  void _decrementDhikr(DhikrModel dhikr) {
+    HapticFeedback.selectionClick();
+    setState(dhikr.decrement);
+    _persistProgress();
+  }
+
   Future<void> _resetAll() async {
+    if (_list.every((d) => d.currentCount == 0)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('تصفير كل العدادات؟', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
+        content: Text(
+          'سيعود عدّ كل أذكار "${widget.title}" إلى الصفر.',
+          style: AppTypography.cairo(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('إلغاء', style: AppTypography.cairo()),
+          ),
+          ElevatedButton(
+            key: const ValueKey('confirm_reset_athkar'),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.warning),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('تصفير', style: AppTypography.cairo(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     setState(() {
       for (var d in _list) {
         d.reset();
@@ -295,20 +325,16 @@ class _AthkarReaderScreenState extends State<AthkarReaderScreen> {
                       );
                     },
                   ),
-                  if (dhikr.currentCount > 0 && !isDone) ...[
+                  if (dhikr.currentCount > 0) ...[
                     const SizedBox(width: 12),
                     IconButton(
-                      icon: const Icon(Icons.undo_rounded, size: 18),
+                      key: ValueKey('dhikr_minus_${dhikr.id}'),
+                      icon: const Icon(Icons.exposure_minus_1_rounded, size: 18),
                       color: Colors.grey,
-                      tooltip: 'إعادة تصفير هذا الذكر',
+                      tooltip: 'تراجع عن عدّة واحدة',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
-                      onPressed: () {
-                        setState(() {
-                          dhikr.reset();
-                        });
-                        _persistProgress();
-                      },
+                      onPressed: () => _decrementDhikr(dhikr),
                     ),
                   ],
                 ],

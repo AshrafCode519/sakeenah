@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -9,7 +8,10 @@ import '../../core/services/system_notification_service.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../data/locations_data.dart';
 import '../../models/location_model.dart';
+import '../widgets/alert_health_banner.dart';
+import '../widgets/tab_reactivation.dart';
 import 'widgets/country_city_picker_dialog.dart';
+import 'widgets/qibla_compass_card.dart';
 
 class PrayersScreen extends StatefulWidget {
   const PrayersScreen({super.key});
@@ -18,24 +20,32 @@ class PrayersScreen extends StatefulWidget {
   State<PrayersScreen> createState() => _PrayersScreenState();
 }
 
-class _PrayersScreenState extends State<PrayersScreen> {
+class _PrayersScreenState extends State<PrayersScreen>
+    with TabReactivation<PrayersScreen> {
   LocationModel _currentLocation = LocationsData.allLocations.first;
   List<PrayerTimeItem> _prayers = [];
   int _methodOverride = 0;
   bool _hanafiAsr = false;
   int _hijriOffsetDays = 0;
-  double _headingOffsetDeg = 0.0;
   bool _isLoading = true;
+
+  /// A reload with times already on screen: they stay visible (and the
+  /// scroll position kept) under a thin progress bar.
+  bool _isRefreshing = false;
+  bool _isOfflineEstimate = false;
   bool _isDetecting = false;
   String _loadedDateKey = '';
+  List<PrayerTimeItem> _yesterdayPrayers = const [];
+  List<PrayerTimeItem> _tomorrowPrayers = const [];
   Timer? _timer;
+  bool _fetchingTomorrow = false;
 
   @override
   void initState() {
     super.initState();
     _loadLocationAndPrayers();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
+      if (!mounted || !isTabShown) return;
       final now = PrayerTimesService.nowInLocation(_currentLocation);
       final todayKey = '${now.year}-${now.month}-${now.day}';
       if (_loadedDateKey.isNotEmpty && todayKey != _loadedDateKey) {
@@ -44,8 +54,33 @@ class _PrayersScreenState extends State<PrayersScreen> {
         setState(() {
           _prayers = PrayerTimesService.markNextPrayer(_prayers, referenceTime: now);
         });
+        _ensureTomorrowAfterIsha(now);
       }
     });
+  }
+
+  @override
+  void onTabShownAgain() {
+    // Back on this tab: pick up location or method changes made elsewhere.
+    if (_loadedDateKey.isNotEmpty) _loadLocationAndPrayers();
+  }
+
+  /// After Isha the countdown runs to tomorrow's Fajr; its exact time is
+  /// fetched once (usually already cached by the alarm scheduler).
+  Future<void> _ensureTomorrowAfterIsha(DateTime now) async {
+    if (_fetchingTomorrow || _tomorrowPrayers.isNotEmpty) return;
+    if (_prayers.any((p) => p.time.isAfter(now))) return;
+    _fetchingTomorrow = true;
+    try {
+      final tomorrow = await PrayerTimesService.tomorrowPrayerTimes(
+        _currentLocation,
+        hanafiAsrOverride: _hanafiAsr,
+      );
+      if (mounted) setState(() => _tomorrowPrayers = tomorrow);
+    } catch (_) {
+    } finally {
+      _fetchingTomorrow = false;
+    }
   }
 
   @override
@@ -74,7 +109,11 @@ class _PrayersScreenState extends State<PrayersScreen> {
         _methodOverride = methodOverride;
         _hanafiAsr = hanafi;
         _hijriOffsetDays = hijriOffset;
-        _isLoading = true;
+        if (_prayers.isEmpty) {
+          _isLoading = true;
+        } else {
+          _isRefreshing = true;
+        }
       });
     }
 
@@ -82,12 +121,24 @@ class _PrayersScreenState extends State<PrayersScreen> {
       loc,
       hanafiAsrOverride: hanafi,
     );
+    // Before Fajr the current night began at yesterday's Maghrib.
+    final yesterday = await PrayerTimesService.prayerTimesForDateOffline(
+      loc,
+      DateTime(now.year, now.month, now.day - 1),
+      hanafiAsrOverride: hanafi,
+    );
     SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
     if (mounted) {
       setState(() {
         _prayers = times;
+        _yesterdayPrayers = yesterday;
+        // Tomorrow is fetched again when needed (settings may have changed).
+        _tomorrowPrayers = const [];
+        _isOfflineEstimate =
+            PrayerTimesService.isTodayOfflineEstimate(loc, hanafiAsr: hanafi);
         _loadedDateKey = '${now.year}-${now.month}-${now.day}';
         _isLoading = false;
+        _isRefreshing = false;
       });
     }
   }
@@ -144,12 +195,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
     return ArabicUtils.toArabicDigits('$h:$m:$s');
   }
 
-  String _formatTimeArabic(DateTime dt) {
-    final hour12 = dt.hour == 0 ? 12 : (dt.hour > 12 ? dt.hour - 12 : dt.hour);
-    final minute = dt.minute.toString().padLeft(2, '0');
-    final period = dt.hour < 12 ? 'ص' : 'م';
-    return ArabicUtils.toArabicDigits('${hour12.toString().padLeft(2, '0')}:$minute $period');
-  }
+  String _formatTimeArabic(DateTime dt) => PrayerTimesService.formatTimeArabic(dt);
 
   void _openLocationPicker() {
     showDialog(
@@ -167,24 +213,26 @@ class _PrayersScreenState extends State<PrayersScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final now = PrayerTimesService.nowInLocation(_currentLocation);
-    final nightThirds = PrayerTimesService.computeNightThirds(_prayers);
-    final nextPrayer = _prayers.isNotEmpty
-        ? _prayers.firstWhere((p) => p.isNext, orElse: () => _prayers.first)
-        : null;
-    final hijri = PrayerTimesService.getVerifiedHijriDateForNow(
-          now,
-          offsetDays: _hijriOffsetDays,
-        ) ??
-        PrayerTimesService.getApproximateHijriDate(
-          now,
-          offsetDays: _hijriOffsetDays,
-        );
+    final nightThirds = PrayerTimesService.currentNightThirds(
+      cityNow: now,
+      today: _prayers,
+      yesterday: _yesterdayPrayers,
+    );
+    final nextPrayer = PrayerTimesService.upcomingPrayer(
+      _prayers,
+      now,
+      tomorrow: _tomorrowPrayers,
+    );
+    final nextIsTomorrow =
+        nextPrayer != null && PrayerTimesService.isOnLaterDay(nextPrayer, now);
+    final hijri = PrayerTimesService.hijriDateLabel(
+      now,
+      offsetDays: _hijriOffsetDays,
+      todayPrayers: _prayers,
+    );
     final remaining = nextPrayer != null
         ? PrayerTimesService.timeUntilNextPrayer(nextPrayer, now)
         : Duration.zero;
-    final qiblaDegrees = PrayerTimesService.getQiblaAngleDegrees(_currentLocation);
-    final adjustedQiblaDegrees = (qiblaDegrees - _headingOffsetDeg + 360.0) % 360.0;
-    final qiblaDirection = PrayerTimesService.getCompassDirectionArabic(qiblaDegrees);
 
     return Scaffold(
       appBar: AppBar(
@@ -213,13 +261,16 @@ class _PrayersScreenState extends State<PrayersScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-          : Center(
+          : Stack(
+              children: [
+              Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 880),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(18),
                   child: Column(
                     children: [
+                  const AlertHealthBanner(),
                   // Quick Governorate Switcher Banner
                   Container(
                     margin: const EdgeInsets.only(bottom: 14),
@@ -364,7 +415,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                         ),
                         const SizedBox(height: 18),
                         Text(
-                          'الصلاة القادمة',
+                          nextIsTomorrow ? 'الصلاة القادمة (غداً)' : 'الصلاة القادمة',
                           style: AppTypography.cairo(
                             fontSize: 14,
                             color: Colors.white70,
@@ -414,6 +465,45 @@ class _PrayersScreenState extends State<PrayersScreen> {
                             color: AppColors.goldLight.withValues(alpha: 0.85),
                           ),
                         ),
+                        if (_isOfflineEstimate) ...[
+                          const SizedBox(height: 8),
+                          Tooltip(
+                            message:
+                                'تعذّر الوصول إلى خدمة المواقيت، فحُسبت الأوقات على الجهاز. قد تختلف بدقائق عن التقويم الرسمي.',
+                            child: InkWell(
+                              key: const ValueKey('offline_estimate_badge'),
+                              onTap: _isRefreshing ? null : _loadLocationAndPrayers,
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.warning.withValues(alpha: 0.25),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: AppColors.warning.withValues(alpha: 0.6)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.cloud_off_rounded, size: 14, color: Colors.white),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'أوقات تقريبية (دون اتصال) • اضغط للتحديث',
+                                        maxLines: 2,
+                                        textAlign: TextAlign.center,
+                                        style: AppTypography.cairo(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -516,7 +606,7 @@ class _PrayersScreenState extends State<PrayersScreen> {
                                     ),
                                   ),
                                 Text(
-                                  ArabicUtils.toArabicDigits(p.formattedTime),
+                                  p.formattedTime,
                                   style: AppTypography.cairo(
                                     fontSize: 15.5,
                                     fontWeight: FontWeight.bold,
@@ -531,133 +621,8 @@ class _PrayersScreenState extends State<PrayersScreen> {
                     },
                   ),
                   const SizedBox(height: 24),
-                  // Qibla Direction Compass Card
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkCard : Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.gold.withValues(alpha: 0.3)),
-                    ),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.explore_rounded, color: AppColors.gold, size: 24),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                'بوصلة اتجاه القبلة',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.cairo(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? AppColors.goldLight : AppColors.primary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        Container(
-                          width: 156,
-                          height: 156,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.gold.withValues(alpha: 0.55), width: 2),
-                            gradient: RadialGradient(
-                              colors: [
-                                AppColors.gold.withValues(alpha: 0.12),
-                                Colors.transparent,
-                              ],
-                            ),
-                          ),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Positioned(
-                                top: 6,
-                                child: Text(
-                                  'ش',
-                                  style: AppTypography.cairo(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.gold,
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                bottom: 6,
-                                child: Text(
-                                  'ج',
-                                  style: AppTypography.cairo(
-                                    fontSize: 10,
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                right: 8,
-                                child: Text(
-                                  'ق',
-                                  style: AppTypography.cairo(
-                                    fontSize: 10,
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                left: 8,
-                                child: Text(
-                                  'غ',
-                                  style: AppTypography.cairo(
-                                    fontSize: 10,
-                                    color: AppColors.textMuted,
-                                  ),
-                                ),
-                              ),
-                              Transform.rotate(
-                                angle: adjustedQiblaDegrees * math.pi / 180.0,
-                                child: Icon(
-                                  Icons.navigation_rounded,
-                                  size: 56,
-                                  color: isDark ? AppColors.goldLight : AppColors.primaryLight,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'زاوية القبلة: ${ArabicUtils.toArabicDigits(qiblaDegrees.round())}° ($qiblaDirection) من الشمال الجغرافي',
-                          style: AppTypography.cairo(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? AppColors.goldLight : AppColors.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'الاتجاه نحو الكعبة المشرفة من مدينة ${_currentLocation.city}',
-                          style: AppTypography.cairo(fontSize: 12, color: AppColors.textMuted),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          'معايرة اتجاه الشمال (${ArabicUtils.toArabicDigits(_headingOffsetDeg.round())}°):',
-                          style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),
-                        ),
-                        Slider(
-                          value: _headingOffsetDeg,
-                          min: 0,
-                          max: 359,
-                          activeColor: AppColors.gold,
-                          onChanged: (v) => setState(() => _headingOffsetDeg = v),
-                        ),
-                      ],
-                    ),
-                  ),
+                  // Qibla direction (live compass on phones with a sensor)
+                  QiblaCompassCard(location: _currentLocation),
                   if (nightThirds != null) ...[
                     const SizedBox(height: 16),
                     Container(
@@ -902,6 +867,19 @@ class _PrayersScreenState extends State<PrayersScreen> {
               ),
             ),
             ),
+            ),
+                if (_isRefreshing)
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: LinearProgressIndicator(
+                      minHeight: 2.5,
+                      color: AppColors.gold,
+                      backgroundColor: Colors.transparent,
+                    ),
+                  ),
+              ],
             ),
     );
   }

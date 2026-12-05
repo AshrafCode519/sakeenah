@@ -6,6 +6,7 @@ import '../../core/theme/islamic_patterns.dart';
 import '../../data/athkar_data.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../core/services/storage_service.dart';
+import '../widgets/tab_reactivation.dart';
 
 class MasbahaScreen extends StatefulWidget {
   const MasbahaScreen({super.key});
@@ -14,7 +15,8 @@ class MasbahaScreen extends StatefulWidget {
   State<MasbahaScreen> createState() => _MasbahaScreenState();
 }
 
-class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProviderStateMixin {
+class _MasbahaScreenState extends State<MasbahaScreen>
+    with SingleTickerProviderStateMixin, TabReactivation<MasbahaScreen> {
   int _counter = 0;
   int _target = 33;
   int _roundCount = 0;
@@ -44,6 +46,10 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
     _pulseController.dispose();
     super.dispose();
   }
+
+  /// Today's totals start again on a new day while the tab stays alive.
+  @override
+  void onTabShownAgain() => _loadStoredCounts();
 
   Future<void> _loadStoredCounts() async {
     final storage = await StorageService.getInstance();
@@ -105,11 +111,68 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
     await _saveMasbahaState();
   }
 
-  void _resetCurrent() {
+  /// Takes back one tap. At the start of a round it goes back into the
+  /// round just completed.
+  Future<void> _undoLastTap() async {
+    if (_counter == 0 && !(_target > 0 && _roundCount > 0)) return;
     setState(() {
+      if (_counter > 0) {
+        _counter--;
+      } else {
+        _roundCount--;
+        _counter = _target - 1;
+      }
+      if (_dailyTotal > 0) _dailyTotal--;
+      if (_lifetimeTotal > 0) _lifetimeTotal--;
+    });
+    if (_vibrationEnabled) HapticFeedback.selectionClick();
+    final storage = await StorageService.getInstance();
+    await storage.decrementTasbih();
+    await _saveMasbahaState();
+  }
+
+  /// Changes the dhikr, the target or resets, all of which start the count
+  /// again. When there was a count, a snack bar offers to bring it back.
+  void _restartCount(String message, void Function() change) {
+    final previous = (
+      counter: _counter,
+      target: _target,
+      dhikr: _selectedDhikr,
+    );
+    setState(() {
+      change();
       _counter = 0;
     });
     _saveMasbahaState();
+    if (previous.counter == 0) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          '$message (كان العدد ${ArabicUtils.toArabicDigits(previous.counter)})',
+          style: AppTypography.cairo(),
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: 'تراجع',
+          onPressed: () {
+            if (!mounted) return;
+            setState(() {
+              _counter = previous.counter;
+              _target = previous.target;
+              _selectedDhikr = previous.dhikr;
+            });
+            _saveMasbahaState();
+          },
+        ),
+      ),
+    );
+  }
+
+  void _resetCurrent() {
+    _restartCount('تم تصفير العداد', () {});
   }
 
   Future<void> _showCustomDhikrDialog() async {
@@ -118,11 +181,7 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
       builder: (_) => const _CustomDhikrDialog(),
     );
     if (result != null && result.isNotEmpty && mounted) {
-      setState(() {
-        _selectedDhikr = result;
-        _counter = 0;
-      });
-      await _saveMasbahaState();
+      _restartCount('بدأ العدّ للذكر الجديد', () => _selectedDhikr = result);
     }
   }
 
@@ -220,12 +279,11 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                                   onSelected: (val) {
                                     if (val == '__custom__') {
                                       _showCustomDhikrDialog();
-                                    } else {
-                                      setState(() {
-                                        _selectedDhikr = val;
-                                        _counter = 0;
-                                      });
-                                      _saveMasbahaState();
+                                    } else if (val != _selectedDhikr) {
+                                      _restartCount(
+                                        'بدأ العدّ للذكر الجديد',
+                                        () => _selectedDhikr = val,
+                                      );
                                     }
                                   },
                                   itemBuilder: (context) => [
@@ -359,7 +417,22 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
                           ),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 6),
+                      TextButton.icon(
+                        key: const ValueKey('masbaha_undo_tap'),
+                        onPressed: (_counter > 0 || (_target > 0 && _roundCount > 0))
+                            ? _undoLastTap
+                            : null,
+                        icon: const Icon(Icons.exposure_minus_1_rounded, size: 18),
+                        label: Text(
+                          'تراجع عن نقرة',
+                          style: AppTypography.cairo(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: isDark ? AppColors.goldLight : AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       // Statistics Footer Cards (Rounds, Today's total, Lifetime)
                       Container(
                         margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -430,11 +503,8 @@ class _MasbahaScreenState extends State<MasbahaScreen> with SingleTickerProvider
       selected: isSelected,
       selectedColor: AppColors.primary,
       onSelected: (_) {
-        setState(() {
-          _target = targetValue;
-          _counter = 0;
-        });
-        _saveMasbahaState();
+        if (isSelected) return;
+        _restartCount('تغيّر الهدف وبدأ العدّ من جديد', () => _target = targetValue);
       },
     );
   }

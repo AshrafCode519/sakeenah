@@ -54,6 +54,56 @@ class AthkarCategoriesScreen extends StatelessWidget {
           colors: [Color(0xFF8B5CF6), Color(0xFF6D28D9)],
         ),
       },
+      {
+        'title': 'أذكار المنزل والمسجد',
+        'subtitle': 'عند الخروج من البيت ودخوله، ودخول المسجد والخروج منه',
+        'key': 'home_mosque',
+        'list': AthkarData.homeAndMosqueAthkar,
+        'icon': Icons.door_front_door_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFF14B8A6), Color(0xFF0F766E)],
+        ),
+      },
+      {
+        'title': 'أذكار الطعام والشراب',
+        'subtitle': 'التسمية والحمد، ودعاء الضيف، وعند الإفطار',
+        'key': 'food',
+        'list': AthkarData.foodAthkar,
+        'icon': Icons.restaurant_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFFF97316), Color(0xFFC2410C)],
+        ),
+      },
+      {
+        'title': 'أذكار السفر',
+        'subtitle': 'دعاء السفر والرجوع منه، وعند النزول في مكان',
+        'key': 'travel',
+        'list': AthkarData.travelAthkar,
+        'icon': Icons.flight_takeoff_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFF0EA5E9), Color(0xFF0369A1)],
+        ),
+      },
+      {
+        'title': 'أذكار الهم والكرب',
+        'subtitle': 'أدعية نبوية عند الضيق والحزن والخوف',
+        'key': 'distress',
+        'list': AthkarData.distressAthkar,
+        'icon': Icons.volunteer_activism_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFFEC4899), Color(0xFFBE185D)],
+        ),
+      },
+      {
+        'title': 'أذكار متفرقة',
+        'subtitle': 'الخلاء والوضوء والمطر والريح وكفارة المجلس',
+        'key': 'misc',
+        'list': AthkarData.miscAthkar,
+        'icon': Icons.water_drop_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFF64748B), Color(0xFF334155)],
+        ),
+      },
     ];
 
     return Scaffold(

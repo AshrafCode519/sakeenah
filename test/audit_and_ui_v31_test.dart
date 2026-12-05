@@ -221,7 +221,7 @@ void main() {
   group('360px Mobile Responsive & Lifecycle Regression Suite', () {
     Future<void> pump360(WidgetTester tester, Widget widget, {Size size = const Size(360, 760)}) async {
       StorageService.resetForTests();
-      SharedPreferences.setMockInitialValues({'auto_check_updates': false});
+      SharedPreferences.setMockInitialValues({'auto_check_updates': false, 'prayer_location_confirmed_v1': true});
       await Quran15LinesService.instance.init();
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;

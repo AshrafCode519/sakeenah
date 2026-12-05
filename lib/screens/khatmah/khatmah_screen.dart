@@ -209,6 +209,22 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
     }
   }
 
+  /// Lets the user say which page they have actually reached, e.g. after the
+  /// plan was moved by older versions or after reading from a paper mushaf.
+  Future<void> _openSetPageDialog(KhatmahPlan plan) async {
+    final page = await showDialog<int>(
+      context: context,
+      builder: (_) => _SetKhatmahPageDialog(
+        plan: plan,
+        bookmarkPage: _bookmarkPage,
+      ),
+    );
+    if (page == null) return;
+    final storage = await StorageService.getInstance();
+    await storage.setKhatmahCurrentPage(page);
+    _load();
+  }
+
   Future<void> _openMushafAtPage(int page) async {
     await Quran15LinesService.instance.init();
     final surah = Quran15LinesService.instance.getSurahForPage(page);
@@ -279,7 +295,7 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'يتم تحديث وردك اليومي تلقائياً عند قراءة أي صفحة في المصحف ويعيد حساب الصفحات المتبقية لضمان الختم في موعدك.',
+              'تتقدّم الختمة تلقائياً كلما قرأت صفحتها التالية في المصحف، ويُعاد حساب الصفحات المتبقية لضمان الختم في موعدك.',
               textAlign: TextAlign.center,
               style: AppTypography.cairo(
                 fontSize: 13,
@@ -473,6 +489,21 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
                 label: Text('حذف', style: AppTypography.cairo(fontSize: 12.5)),
               ),
             ],
+          ),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: AppColors.goldLight),
+            icon: const Icon(Icons.edit_location_alt_rounded, size: 16),
+            onPressed: () => _openSetPageDialog(plan),
+            label: Text(
+              'تصحيح موضعي في الختمة',
+              style: AppTypography.cairo(fontSize: 12.5),
+            ),
+          ),
+          Text(
+            'تتقدّم الختمة عند البقاء على صفحتها التالية ١٥ ثانية على الأقل؛ التصفّح والقفز بين الصفحات لا يغيّرها.',
+            textAlign: TextAlign.center,
+            style: AppTypography.cairo(fontSize: 11, color: Colors.white60, height: 1.5),
           ),
         ],
       ),
@@ -680,6 +711,112 @@ class _KhatmahScreenState extends State<KhatmahScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SetKhatmahPageDialog extends StatefulWidget {
+  final KhatmahPlan plan;
+  final int bookmarkPage;
+
+  const _SetKhatmahPageDialog({required this.plan, required this.bookmarkPage});
+
+  @override
+  State<_SetKhatmahPageDialog> createState() => _SetKhatmahPageDialogState();
+}
+
+class _SetKhatmahPageDialogState extends State<_SetKhatmahPageDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: ArabicUtils.toArabicDigits(widget.plan.currentPage),
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  static int? _parsePageNumber(String raw) {
+    const eastern = '٠١٢٣٤٥٦٧٨٩';
+    const persian = '۰۱۲۳۴۵۶۷۸۹';
+    final buf = StringBuffer();
+    for (final ch in raw.trim().split('')) {
+      final e = eastern.indexOf(ch);
+      final p = persian.indexOf(ch);
+      buf.write(e >= 0 ? '$e' : (p >= 0 ? '$p' : ch));
+    }
+    return int.tryParse(buf.toString());
+  }
+
+  void _submit() {
+    final value = _parsePageNumber(_controller.text);
+    if (value == null ||
+        value < widget.plan.startPage ||
+        value > KhatmahPlan.totalMushafPages) {
+      setState(() => _error =
+          'أدخل رقم صفحة من ${ArabicUtils.toArabicDigits(widget.plan.startPage)} إلى ٦٠٤');
+      return;
+    }
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        'تصحيح موضعي في الختمة',
+        style: AppTypography.cairo(fontWeight: FontWeight.bold),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'ما الصفحة التي ستقرأ منها الآن؟ ما قبلها يُحسب مقروءاً.',
+            style: AppTypography.cairo(fontSize: 13, height: 1.6),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: 'رقم الصفحة',
+              labelStyle: AppTypography.cairo(fontSize: 13),
+              errorText: _error,
+              errorStyle: AppTypography.cairo(fontSize: 11.5),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          if (widget.bookmarkPage >= widget.plan.startPage) ...[
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: () => Navigator.pop(context, widget.bookmarkPage),
+              icon: const Icon(Icons.bookmark_rounded, size: 18),
+              label: Text(
+                'من الفاصلة (ص ${ArabicUtils.toArabicDigits(widget.bookmarkPage)})',
+                style: AppTypography.cairo(fontSize: 12.5),
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('إلغاء', style: AppTypography.cairo()),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+          onPressed: _submit,
+          child: Text('حفظ', style: AppTypography.cairo(color: Colors.white)),
+        ),
+      ],
     );
   }
 }

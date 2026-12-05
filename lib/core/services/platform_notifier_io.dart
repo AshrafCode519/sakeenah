@@ -1,10 +1,87 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'notification_models.dart';
 
 class PlatformNotifier {
   static const MethodChannel _channel =
       MethodChannel('com.sakeenah.sakeenah/notifications');
+
+  static bool get isAndroid => Platform.isAndroid;
+
+  /// Android and iOS: the OS owns the notification permission (and, on
+  /// Android, exact alarms), so the app checks and asks for it.
+  static bool get hasOsAlertStatus => Platform.isAndroid || Platform.isIOS;
+
+  /// Whether reminders can be handed to the OS to fire while the app is closed.
+  static bool get supportsScheduledNotifications =>
+      Platform.isAndroid || Platform.isIOS;
+
+  /// iOS keeps at most 64 pending notifications per app; one slot stays free.
+  static const int iosPendingLimit = 63;
+
+  /// Replaces every OS-scheduled reminder with [alarms]. Returns how many were
+  /// scheduled.
+  static Future<int> replaceScheduledNotifications(
+    List<ScheduledAlarm> alarms,
+  ) async {
+    if (!supportsScheduledNotifications) return 0;
+    final toSend =
+        Platform.isIOS ? capPendingAlarms(alarms, iosPendingLimit) : alarms;
+    try {
+      final count = await _channel.invokeMethod<int>(
+        'replaceScheduledNotifications',
+        {'alarms': toSend.map((a) => a.toMap()).toList()},
+      );
+      return count ?? 0;
+    } catch (e) {
+      debugPrint('replaceScheduledNotifications error: $e');
+      return 0;
+    }
+  }
+
+  static Future<AlertHealth> getAlertHealth() async {
+    if (!hasOsAlertStatus) return AlertHealth.allGood;
+    try {
+      final map =
+          await _channel.invokeMapMethod<String, dynamic>('getAlertStatus');
+      if (map == null) return AlertHealth.allGood;
+      return AlertHealth(
+        notificationsGranted: map['notificationsGranted'] as bool? ?? true,
+        exactAlarmsAllowed: map['exactAlarmsAllowed'] as bool? ?? true,
+        batteryUnrestricted: map['batteryUnrestricted'] as bool? ?? true,
+      );
+    } catch (_) {
+      return AlertHealth.allGood;
+    }
+  }
+
+  static Future<bool> openNotificationSettings() async {
+    if (Platform.isIOS) {
+      try {
+        return await _channel.invokeMethod<bool>('openNotificationSettings') ??
+            false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return _invokeAndroidBool('openNotificationSettings');
+  }
+
+  static Future<bool> openExactAlarmSettings() =>
+      _invokeAndroidBool('openExactAlarmSettings');
+
+  static Future<bool> openBatteryOptimizationSettings() =>
+      _invokeAndroidBool('openBatteryOptimizationSettings');
+
+  static Future<bool> _invokeAndroidBool(String method) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>(method) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static String get platformDisplayName {
     if (Platform.isWindows) return 'Windows';
@@ -19,15 +96,16 @@ class PlatformNotifier {
       Platform.isWindows ||
       Platform.isLinux ||
       Platform.isMacOS ||
-      Platform.isAndroid;
+      Platform.isAndroid ||
+      Platform.isIOS;
 
   static Future<bool> requestPermission() async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       try {
         final granted = await _channel.invokeMethod<bool>('requestPermission');
         return granted ?? false;
       } catch (e) {
-        debugPrint('Android notification permission request error: $e');
+        debugPrint('Notification permission request error: $e');
         return false;
       }
     }
@@ -40,7 +118,7 @@ class PlatformNotifier {
     int id = 100,
   }) async {
     try {
-      if (Platform.isWindows || Platform.isAndroid) {
+      if (Platform.isWindows || Platform.isAndroid || Platform.isIOS) {
         try {
           final ok = await _channel.invokeMethod<bool>('showNotification', {
             'title': title,
@@ -72,8 +150,14 @@ class PlatformNotifier {
     return false;
   }
 
+  /// Whether closing the window can keep the app running so desktop alerts
+  /// still arrive: Windows hides to the tray, Linux and macOS keep running
+  /// with the window hidden (reopened from the app menu / Dock).
+  static bool get supportsCloseToBackground =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
   static Future<bool> setTrayBehavior({required bool minimizeToTray}) async {
-    if (!Platform.isWindows) return false;
+    if (!supportsCloseToBackground) return false;
     try {
       final ok = await _channel.invokeMethod<bool>('setTrayBehavior', {
         'minimizeToTray': minimizeToTray,
@@ -134,7 +218,7 @@ class PlatformNotifier {
   }
 
   static Future<bool> exitApp() async {
-    if (!Platform.isWindows) return false;
+    if (!supportsCloseToBackground) return false;
     try {
       final ok = await _channel.invokeMethod<bool>('exitApp');
       return ok ?? false;

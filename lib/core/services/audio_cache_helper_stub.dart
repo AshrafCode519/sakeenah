@@ -1,4 +1,15 @@
 class AudioCacheHelper {
+  /// Same rule as the io version.
+  static bool isCompleteDownload({
+    required int received,
+    required int expected,
+    int minimumBytes = 4097,
+  }) {
+    if (received < minimumBytes) return false;
+    if (expected > 0 && received < expected) return false;
+    return true;
+  }
+
   static Future<String?> getCachedAyahFilePath(
     String reciter,
     int globalAyahNumber,

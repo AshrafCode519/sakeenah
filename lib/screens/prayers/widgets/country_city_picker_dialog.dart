@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/services/device_location_service.dart';
 import '../../../core/services/prayer_times_service.dart';
 import '../../../core/services/storage_service.dart';
+import '../../../core/services/system_notification_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/islamic_patterns.dart';
 import '../../../core/utils/arabic_numbers.dart';
+import '../../../core/utils/time_zone_rules.dart';
 import '../../../data/locations_data.dart';
 import '../../../models/location_model.dart';
 
@@ -46,15 +50,34 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
   Future<void> _detectCurrentLocation() async {
     if (_isDetectingLocation) return;
     setState(() => _isDetectingLocation = true);
-    final detected = await PrayerTimesService.detectLocationFromNetwork();
+
+    // The phone's own position first (Android); the network estimate can be
+    // a whole city off, or another country behind a VPN.
+    LocationModel? detected;
+    String? fallbackNote;
+    if (DeviceLocationService.isSupported) {
+      final device = await DeviceLocationService.detect();
+      detected = device.location;
+      if (detected == null) {
+        fallbackNote = switch (device.failure) {
+          DeviceLocationFailure.permissionDenied =>
+            'لم يُسمح بالوصول إلى موقع الجهاز، فاستُخدم موقع تقريبي من الشبكة.',
+          DeviceLocationFailure.disabled =>
+            'خدمة الموقع مغلقة في الجهاز، فاستُخدم موقع تقريبي من الشبكة.',
+          _ => 'تعذّر تحديد موقع الجهاز، فاستُخدم موقع تقريبي من الشبكة.',
+        };
+      }
+    }
+    detected ??= await PrayerTimesService.detectLocationFromNetwork();
     if (!mounted) return;
     setState(() => _isDetectingLocation = false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
 
     if (detected == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(
           content: Text(
-            'تعذّر تحديد الموقع تلقائياً، يمكنك اختيار المدينة يدوياً',
+            'تعذّر تحديد الموقع تلقائياً. اختر مدينتك من القائمة أو أدخل الإحداثيات يدوياً.',
             style: AppTypography.cairo(),
           ),
           backgroundColor: AppColors.warning,
@@ -64,10 +87,51 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
       return;
     }
 
-    final storage = await StorageService.getInstance();
-    await storage.saveCustomLocation(detected);
+    await _applyLocation(custom: detected);
     widget.onLocationSelected(detected);
     if (mounted) Navigator.pop(context);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          '${fallbackNote ?? 'تم تحديد موقعك.'}\n${detected.displayName} '
+          '(${detected.latitude.toStringAsFixed(3)}، ${detected.longitude.toStringAsFixed(3)})',
+          style: AppTypography.cairo(color: Colors.white),
+        ),
+        backgroundColor:
+            fallbackNote == null ? AppColors.success : AppColors.warning,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  }
+
+  Future<void> _enterCoordinates() async {
+    final custom = await showDialog<LocationModel>(
+      context: context,
+      builder: (_) => const ManualLocationDialog(),
+    );
+    if (custom == null || !mounted) return;
+    await _applyLocation(custom: custom);
+    widget.onLocationSelected(custom);
+    if (mounted) Navigator.pop(context);
+  }
+
+  /// Saves the chosen location (a list city, or a [custom] one) and moves the
+  /// OS adhan alarms to it right away, wherever the picker was opened from.
+  Future<void> _applyLocation({LocationModel? custom, LocationModel? listed}) async {
+    final storage = await StorageService.getInstance();
+    if (custom != null) {
+      await storage.saveCustomLocation(custom);
+    } else if (listed != null) {
+      await storage.saveCustomLocation(null);
+      await storage.setPrayerLocation(
+        listed.country,
+        listed.city,
+        listed.governorate,
+      );
+    }
+    unawaited(SystemNotificationService.instance.scheduleUpcomingPrayerAlarms());
+    unawaited(SystemNotificationService.instance.syncNextPrayerTrayStatus());
   }
 
   @override
@@ -151,7 +215,9 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
               label: Text(
                 _isDetectingLocation
                     ? 'جاري تحديد موقعك التلقائي...'
-                    : 'تحديد موقعي تلقائياً عبر الشبكة',
+                    : DeviceLocationService.isSupported
+                        ? 'تحديد موقعي تلقائياً (GPS)'
+                        : 'تحديد موقعي تلقائياً عبر الشبكة',
                 style: AppTypography.cairo(fontSize: 13, fontWeight: FontWeight.bold),
               ),
               style: OutlinedButton.styleFrom(
@@ -161,7 +227,26 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                 padding: const EdgeInsets.symmetric(vertical: 10),
               ),
             ),
-            const SizedBox(height: 10),
+            // Hidden while typing a search (the keyboard leaves little room);
+            // a search with no match offers the same button.
+            if (MediaQuery.viewInsetsOf(context).bottom == 0)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _isDetectingLocation ? null : _enterCoordinates,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
+                  label: Text(
+                    'مدينتي غير موجودة؟ أدخل الإحداثيات يدوياً',
+                    style: AppTypography.cairo(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              )
+            else
+              const SizedBox(height: 10),
 
             // Search Bar
             TextField(
@@ -264,9 +349,22 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(20),
-                        child: Text(
-                          'لا توجد محافظة أو مدينة مطابقة لبحثك',
-                          style: AppTypography.cairo(color: AppColors.textMuted),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'لا توجد محافظة أو مدينة مطابقة لبحثك',
+                              textAlign: TextAlign.center,
+                              style: AppTypography.cairo(color: AppColors.textMuted),
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: _enterCoordinates,
+                              icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
+                              label: Text('إدخال إحداثيات مدينتي',
+                                  style: AppTypography.cairo(fontSize: 12.5)),
+                            ),
+                          ],
                         ),
                       ),
                     )
@@ -329,9 +427,7 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
                                 )
                               : const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
                           onTap: () async {
-                            final storage = await StorageService.getInstance();
-                            await storage.saveCustomLocation(null);
-                            await storage.setPrayerLocation(loc.country, loc.city, loc.governorate);
+                            await _applyLocation(listed: loc);
                             widget.onLocationSelected(loc);
                             if (context.mounted) Navigator.pop(context);
                           },
@@ -342,6 +438,273 @@ class _CountryCityPickerDialogState extends State<CountryCityPickerDialog> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Reads a coordinate typed with Arabic or Latin digits ("٣٠٫٠٤", "30,04",
+/// "30.04°"). Returns null if it is not a number.
+@visibleForTesting
+double? parseCoordinateInput(String raw) {
+  const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+  const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+  final b = StringBuffer();
+  for (final ch in raw.trim().split('')) {
+    final a = arabicDigits.indexOf(ch);
+    final p = persianDigits.indexOf(ch);
+    if (a >= 0) {
+      b.write(a);
+    } else if (p >= 0) {
+      b.write(p);
+    } else if (ch == '٫' || ch == ',') {
+      b.write('.');
+    } else if (ch == '−' || ch == '–') {
+      b.write('-');
+    } else if (ch != '°' && ch != ' ') {
+      b.write(ch);
+    }
+  }
+  return double.tryParse(b.toString());
+}
+
+/// Splits "30.0444, 31.2357" (as copied from a map app) into latitude and
+/// longitude. Returns null unless both halves are valid numbers.
+@visibleForTesting
+({double lat, double lon})? parseCoordinatePair(String raw) {
+  final parts = raw.trim().split(RegExp(r'\s*[,،;]\s+|\s*[،;]\s*|\s+'));
+  if (parts.length != 2) return null;
+  final lat = parseCoordinateInput(parts[0]);
+  final lon = parseCoordinateInput(parts[1]);
+  if (lat == null || lon == null) return null;
+  return (lat: lat, lon: lon);
+}
+
+/// Builds a location from coordinates the user types, for places that are
+/// not in the city list.
+class ManualLocationDialog extends StatefulWidget {
+  const ManualLocationDialog({super.key});
+
+  @override
+  State<ManualLocationDialog> createState() => _ManualLocationDialogState();
+}
+
+class _ManualLocationDialogState extends State<ManualLocationDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _cityController = TextEditingController();
+  final _countryController = TextEditingController();
+  final _latController = TextEditingController();
+  final _lonController = TextEditingController();
+  late double _offset;
+  DstSchedule? _dst;
+
+  static const Map<DstSchedule?, String> _dstLabels = {
+    null: 'تلقائي حسب الدولة',
+    DstSchedule.none: 'لا يوجد توقيت صيفي',
+    DstSchedule.europe: 'أوروبا (مارس – أكتوبر)',
+    DstSchedule.northAmerica: 'أمريكا الشمالية (مارس – نوفمبر)',
+    DstSchedule.egypt: 'مصر',
+    DstSchedule.palestine: 'فلسطين',
+    DstSchedule.lebanon: 'لبنان',
+    DstSchedule.jerusalem: 'القدس',
+    DstSchedule.morocco: 'المغرب (ساعة أقل في رمضان)',
+    DstSchedule.australiaSouthEast: 'جنوب شرق أستراليا',
+    DstSchedule.newZealand: 'نيوزيلندا',
+    DstSchedule.chile: 'تشيلي',
+  };
+
+  static List<double> _offsetChoices(double current) {
+    final set = <double>{
+      for (int i = -24; i <= 28; i++) i / 2,
+      5.75,
+      8.75,
+      12.75,
+      current,
+    };
+    return set.toList()..sort();
+  }
+
+  static String _offsetLabel(double h) {
+    final sign = h < 0 ? '−' : '+';
+    final totalMinutes = (h.abs() * 60).round();
+    final hours = totalMinutes ~/ 60;
+    final minutes = totalMinutes % 60;
+    final text = minutes == 0
+        ? '$sign$hours'
+        : '$sign$hours:${minutes.toString().padLeft(2, '0')}';
+    return 'UTC$text';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // The offset in effect now on this device is the right answer for most
+    // people entering their own city.
+    _offset = DateTime.now().timeZoneOffset.inMinutes / 60.0;
+  }
+
+  @override
+  void dispose() {
+    _cityController.dispose();
+    _countryController.dispose();
+    _latController.dispose();
+    _lonController.dispose();
+    super.dispose();
+  }
+
+  void _onLatitudeChanged(String value) {
+    final pair = parseCoordinatePair(value);
+    if (pair == null) return;
+    _latController.text = pair.lat.toString();
+    _lonController.text = pair.lon.toString();
+  }
+
+  String? _validateCoordinate(String? value, double limit) {
+    final v = parseCoordinateInput(value ?? '');
+    if (v == null) return 'أدخل رقماً، مثل ٣٠.٠٤٤';
+    if (v.abs() > limit) {
+      return 'يجب أن يكون بين −${limit.toInt()} و ${limit.toInt()}';
+    }
+    return null;
+  }
+
+  void _save() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final lat = parseCoordinateInput(_latController.text)!;
+    final lon = parseCoordinateInput(_lonController.text)!;
+    final city = _cityController.text.trim();
+    final country = _countryController.text.trim();
+    final location = PrayerTimesService.buildLocationFromCoordinates(
+      country: country.isEmpty ? 'موقع مخصص' : country,
+      city: city.isEmpty ? 'موقعي' : city,
+      countryCode: '',
+      latitude: lat,
+      longitude: lon,
+      utcOffset: _offset,
+      timeZoneId: _dst == null ? null : TimeZoneRules.representativeZone[_dst],
+    );
+    Navigator.pop(context, location);
+  }
+
+  InputDecoration _decoration(String label, {String? hint}) => InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: AppTypography.cairo(fontSize: 12.5),
+        hintStyle: AppTypography.cairo(fontSize: 11.5, color: AppColors.textMuted),
+        isDense: true,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final offsets = _offsetChoices(_offset);
+    const numberKeyboard =
+        TextInputType.numberWithOptions(decimal: true, signed: true);
+    return AlertDialog(
+      title: Text('إدخال الإحداثيات يدوياً',
+          style: AppTypography.cairo(fontWeight: FontWeight.bold, fontSize: 16)),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'انسخ الإحداثيات من تطبيق الخرائط (اضغط مطولاً على مكانك) '
+                    'والصقها في خانة خط العرض.',
+                    style: AppTypography.cairo(fontSize: 11.5, color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _cityController,
+                    decoration: _decoration('اسم المدينة', hint: 'مثال: برلين'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: _countryController,
+                    decoration: _decoration('الدولة (لاختيار طريقة الحساب)',
+                        hint: 'مثال: ألمانيا أو Germany'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    key: const ValueKey('manual_latitude'),
+                    controller: _latController,
+                    keyboardType: numberKeyboard,
+                    textDirection: TextDirection.ltr,
+                    onChanged: _onLatitudeChanged,
+                    validator: (v) => _validateCoordinate(v, 90),
+                    decoration: _decoration('خط العرض (Latitude)', hint: '52.5200'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    key: const ValueKey('manual_longitude'),
+                    controller: _lonController,
+                    keyboardType: numberKeyboard,
+                    textDirection: TextDirection.ltr,
+                    validator: (v) => _validateCoordinate(v, 180),
+                    decoration: _decoration('خط الطول (Longitude)', hint: '13.4050'),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<double>(
+                    isExpanded: true,
+                    initialValue: _offset,
+                    decoration: _decoration('فرق التوقيت الحالي عن غرينتش'),
+                    items: [
+                      for (final o in offsets)
+                        DropdownMenuItem(
+                          value: o,
+                          child: Text(_offsetLabel(o),
+                              textDirection: TextDirection.ltr,
+                              style: AppTypography.cairo(fontSize: 13)),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _offset = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<DstSchedule?>(
+                    isExpanded: true,
+                    initialValue: _dst,
+                    decoration: _decoration('التوقيت الصيفي'),
+                    items: [
+                      for (final e in _dstLabels.entries)
+                        DropdownMenuItem(
+                          value: e.key,
+                          child: Text(e.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.cairo(fontSize: 13)),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _dst = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'يمكنك تغيير طريقة الحساب لاحقاً من الإعدادات.',
+                    style: AppTypography.cairo(fontSize: 11, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('إلغاء', style: AppTypography.cairo()),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+          onPressed: _save,
+          child: Text('حفظ الموقع', style: AppTypography.cairo(color: Colors.white)),
+        ),
+      ],
     );
   }
 }

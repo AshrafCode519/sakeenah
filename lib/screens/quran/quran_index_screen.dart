@@ -7,6 +7,7 @@ import '../../core/theme/islamic_patterns.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../data/quran_data.dart';
 import '../../models/quran_bookmark.dart';
+import '../widgets/tab_reactivation.dart';
 import 'surah_reader_screen.dart';
 
 class QuranIndexScreen extends StatefulWidget {
@@ -17,7 +18,11 @@ class QuranIndexScreen extends StatefulWidget {
 }
 
 class _QuranIndexScreenState extends State<QuranIndexScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, TabReactivation<QuranIndexScreen> {
+  /// Bookmarks and notes may have changed in a reader opened from another tab.
+  @override
+  void onTabShownAgain() => _loadSavedState();
+
   late final TabController _tabController;
   late final TextEditingController _surahSearchController;
   late final TextEditingController _ayahSearchController;
