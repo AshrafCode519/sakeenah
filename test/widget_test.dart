@@ -270,14 +270,14 @@ void main() {
         return http.Response.bytes(
           utf8.encode(
             jsonEncode({
-              'tag_name': 'v3.2.0',
-              'name': 'الإصدار 3.2.0',
+              'tag_name': 'v9.0.0',
+              'name': 'الإصدار 9.0.0',
               'body': '- إضافة نظام التحديثات التلقائي\n- تحسين المصحف',
-              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v3.2.0',
+              'html_url': 'https://github.com/AshrafCode519/sakeenah/releases/tag/v9.0.0',
               'published_at': '2026-12-02T10:00:00Z',
               'assets': [
                 {
-                  'name': 'sakeenah_3.2.0_amd64.deb',
+                  'name': 'sakeenah_9.0.0_amd64.deb',
                   'browser_download_url': 'https://example.com/sakeenah.deb',
                   'size': 25 * 1024 * 1024,
                 },
@@ -287,7 +287,7 @@ void main() {
                   'size': 24 * 1024 * 1024,
                 },
                 {
-                  'name': 'sakeenah-3.2.0-windows-setup.exe',
+                  'name': 'sakeenah-9.0.0-windows-setup.exe',
                   'browser_download_url': 'https://example.com/sakeenah.exe',
                   'size': 20 * 1024 * 1024,
                 },
@@ -312,12 +312,12 @@ void main() {
       final result =
           await UpdateService.checkForUpdates(force: true, client: mockClient);
       expect(result.status, UpdateCheckStatus.updateAvailable);
-      expect(result.updateInfo?.version, '3.2.0');
+      expect(result.updateInfo?.version, '9.0.0');
       expect(result.updateInfo?.assets.length, 5);
       expect(PlatformUpdater.pickBestAsset(result.updateInfo!.assets), isNotNull);
 
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isTrue);
-      await storage.setSkippedUpdateVersion('3.2.0');
+      await storage.setSkippedUpdateVersion('9.0.0');
       expect(await UpdateService.shouldAutoPrompt(result.updateInfo!), isFalse);
     });
   });
