@@ -837,12 +837,12 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               ),
             ),
             Text(
-              'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+              Quran15LinesService.basmalah,
+              // The Hafs font has one weight and its joins break under
+              // letter spacing, so neither bold nor spacing here.
               style: AppTypography.quran(
-                fontSize: 19.0,
-                fontWeight: FontWeight.bold,
+                fontSize: 20.0,
                 color: isDark ? AppColors.goldLight : AppColors.primary,
-                letterSpacing: 0.8,
               ),
             ),
             Text(
@@ -907,7 +907,6 @@ class _AyahMushafViewState extends State<AyahMushafView> {
   }) {
     final spans = <InlineSpan>[];
     final verseFontSize = (isFrontispiecePage ? 22.0 : 19.5) * fontScale;
-    final markerFontSize = (isFrontispiecePage ? 18.0 : 16.5) * fontScale;
     TapGestureRecognizer? recognizerFor(MushafLineSegment seg) => interactive
         ? _createRecognizer(() => _triggerAyahSelect(seg))
         : null;
@@ -944,14 +943,15 @@ class _AyahMushafViewState extends State<AyahMushafView> {
       if (seg.isVerseMarker) {
         final vNum = seg.verseNumber ?? seg.ayahNumberInSurah;
         final isSajdah = Quran15LinesService.isSajdahAyah(seg.surahNumber, vNum);
-        final sajdahBadge = isSajdah ? '۩ ' : '';
-        final markerText = ' $sajdahBadge﴿${ArabicUtils.toArabicDigits(vNum)}﴾ ';
+        // U+06DD followed by the digits: the Hafs font draws the Mushaf's
+        // ayah-end ornament with the number inside. The sajdah sign ۩ is
+        // already in the ayah text before it.
+        final markerText = ' ۝${ArabicUtils.toArabicDigits(vNum)} ';
         spans.add(
           TextSpan(
             text: markerText,
             style: AppTypography.quran(
-              fontSize: markerFontSize,
-              fontWeight: FontWeight.bold,
+              fontSize: verseFontSize,
               color: isSajdah
                   ? AppColors.primaryAccent
                   : (isPrimaryBookmark || isMultiBookmarked)
@@ -993,7 +993,6 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               text: '${segWords.first} ',
               style: AppTypography.quran(
                 fontSize: verseFontSize,
-                fontWeight: FontWeight.w600,
                 color: isDark ? AppColors.goldLight : AppColors.primary,
                 backgroundColor: bgColor,
               ),
@@ -1037,10 +1036,8 @@ class _AyahMushafViewState extends State<AyahMushafView> {
               text: '${tok.text} ',
               style: AppTypography.quran(
                 fontSize: verseFontSize,
-                fontWeight: FontWeight.w500,
                 color: ruleColor ?? defaultColor,
                 backgroundColor: bgColor,
-                letterSpacing: isFrontispiecePage ? 0.35 : 0.2,
               ),
               recognizer: recognizer,
             ),
@@ -1052,10 +1049,8 @@ class _AyahMushafViewState extends State<AyahMushafView> {
             text: '${seg.text} ',
             style: AppTypography.quran(
               fontSize: verseFontSize,
-              fontWeight: FontWeight.w500,
               color: isDark ? const Color(0xFFF2F4F3) : const Color(0xFF141F1A),
               backgroundColor: bgColor,
-              letterSpacing: isFrontispiecePage ? 0.35 : 0.2,
             ),
             recognizer: recognizerFor(seg),
           ),

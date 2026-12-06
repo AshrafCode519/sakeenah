@@ -1,0 +1,37 @@
+KFGQPC HAFS Uthmanic Script, version 3.0 (KFGQPC_Hafs_V30.ttf)
+King Fahd Glorious Quran Printing Complex, AlMadinah AlMunawwarah
+
+Source: the Complex's computer fonts page, https://qurancomplex.gov.sa/fonts
+Package: https://qurancomplex.gov.sa/files/fonts/hafs-3.0.zip
+  SHA-256 of the package (as published by the Complex):
+    DB6329E457B912E012160EC1EAA5CF15BD2116F47EA0F466A6C8951EA5F95C29
+  SHA-256 of KFGQPC_Hafs_V30.ttf (the package's "KFGQPC Hafs V30.ttf",
+  renamed only, its bytes unchanged):
+    C9DD7E71A454565B13D89E5E6F2663A918ACB0A20A23EEA31ECCB32A3AEEC47A
+
+The Mushaf text in assets/data/quran_15_lines.json is the Unicode text of
+the Word document in the same package ("KFGQPC Hafs V30.docx"), the
+Complex's text of the Madinah Mushaf (Hafs from 'Asim) made for this font.
+
+This font is not covered by the app's MIT licence. Its own terms, as
+embedded in the font file, follow verbatim.
+
+--- Copyright (font name record 0) ---
+
+The digitally signed machine readable Typeface(Font) licensed to you is copyrighted, (2010), King Fahd Glorious Quran Printing Complex.
+ISBN: 978-603-8010-15-0, Accession No. 1430/7278
+All rights reserved. This Font is the property of King Fahd Glorious Quran Printing Complex, and may not be reproduced, modified without the express written approval of King Fahd Glorious Quran Printing Complex.
+
+--- Licence (font name record 13) ---
+
+ELECTRONIC END-USER LICENSE AGREEMENT
+
+By installing this Font You accept all the terms and conditions of this Agreement.
+
+Copyright (c) 2010 by King Fahd Glorious Quran Printing Complex (KFGQPC), AlMadinah AlMunawarrah, Kingdom of Saudi Arabia. All Rights Reserved. KFGQPC retains full title and ownership of this Typeface both as artwork and font software. This Agreement does not grant you any intellectual property rights in the Font.
+
+Permission is hereby granted, Free of Cost, to any person obtaining a copy of this Font accompanying this license, the rights to Use, Copy, Distribute, subject to the following conditions:
+
+1.    The Font Software cannot be Sold, Modified, Altered, Translated, Reverse Engineered, Decompiled, Disassembled, Reproduced or Attempted to discover the Source Code of this Font in no means.
+
+2.    The Font Software is provided "AS IS", and KFGQPC makes no warranties as to its use or performance, fitness for a particular purpose. KFGQPC does not and cannot warrant the performance or results you may obtain by using the Font. In no event shall KFGQPC be liable for any Claims, Damages or other Liability, including any Damages, arising from, out of the use or inability to use the Font or from other dealings in the Font.

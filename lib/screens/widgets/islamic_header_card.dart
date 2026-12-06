@@ -200,7 +200,6 @@ class IslamicHeaderCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.quran(
                               fontSize: 18,
-                              fontWeight: FontWeight.bold,
                               color: Colors.white,
                               height: 1.8,
                             ),

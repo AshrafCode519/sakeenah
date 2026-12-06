@@ -79,6 +79,11 @@ flutter:
     - family: AmiriQuran
       fonts:
         - asset: assets/fonts/AmiriQuran-Regular.ttf
+    # King Fahd Complex Hafs Uthmanic font, version 3.0, unmodified (its
+    # licence forbids changes): see assets/fonts/KFGQPC_Hafs_LICENSE.txt.
+    - family: KFGQPCHafs
+      fonts:
+        - asset: assets/fonts/KFGQPC_Hafs_V30.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

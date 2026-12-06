@@ -98,13 +98,16 @@ void main() {
           .toList();
       expect(headers604, [112, 113, 114]);
 
+      // King Fahd Complex layout: At-Tawbah fills page 207, Yunus opens 208
+      // with its header and basmalah.
       final p207 = Quran15LinesService.instance.parsePage(207);
-      expect(p207.last.type, MushafLineType.surahHeader);
-      expect(p207.last.surah?.number, 10);
+      expect(p207.last.type, MushafLineType.text);
 
       final p208 = Quran15LinesService.instance.parsePage(208);
-      expect(p208.first.type, MushafLineType.basmalah);
-      expect(p208.first.surah?.number, 10);
+      expect(p208[0].type, MushafLineType.surahHeader);
+      expect(p208[0].surah?.number, 10);
+      expect(p208[1].type, MushafLineType.basmalah);
+      expect(p208[1].surah?.number, 10);
 
       final p187 = Quran15LinesService.instance.parsePage(187);
       expect(p187.first.type, MushafLineType.surahHeader);

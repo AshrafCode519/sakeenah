@@ -323,7 +323,6 @@ class _AyahCardScreenState extends State<AyahCardScreen> {
                               textAlign: TextAlign.center,
                               style: AppTypography.quran(
                                 fontSize: 23,
-                                fontWeight: FontWeight.bold,
                                 color: textColor,
                                 height: 2.0,
                               ),

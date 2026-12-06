@@ -799,6 +799,10 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
         final batchToCache = <int, String>{};
         final fetchedList = <AyahModel>[];
+        // The text stays the bundled King Fahd Complex text when there is
+        // one: the API's Uthmani text is encoded differently and would not
+        // draw correctly in the Hafs font. Only the tafseer is taken.
+        final offlineText = {for (final a in offlineAyahs) a.number: a.text};
         for (int i = 0; i < uthmaniAyahs.length; i++) {
           final u = uthmaniAyahs[i];
           final t = tafseerAyahs[i];
@@ -812,7 +816,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
             surahNumber: surahNum,
             juz: u['juz'] as int? ?? 1,
             page: u['page'] as int? ?? 1,
-            text: u['text'] as String,
+            text: offlineText[globalNum] ?? u['text'] as String,
             tafseer: tafseerText,
           ));
         }

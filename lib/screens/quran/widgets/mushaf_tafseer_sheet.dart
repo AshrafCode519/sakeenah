@@ -289,7 +289,6 @@ class _MushafTafseerSheetState extends State<MushafTafseerSheet> {
                       textAlign: TextAlign.center,
                       style: AppTypography.quran(
                         fontSize: 21,
-                        fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : AppColors.textDark,
                         height: 1.9,
                       ),

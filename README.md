@@ -124,3 +124,6 @@ chmod +x scripts/build_linux_deb.sh
 ## 📄 الترخيص
 هذا المشروع مفتوح المصدر ومتاح تحت رخصة [MIT License](LICENSE). صدقة جارية لكل من ساهم فيه وقرأ به.
 
+### نص المصحف وخطه
+نص المصحف (رواية حفص عن عاصم) وخط «KFGQPC HAFS Uthmanic Script» الإصدار 3.0 من [مجمع الملك فهد لطباعة المصحف الشريف](https://qurancomplex.gov.sa/fonts)، من حزمته الرسمية `hafs-3.0.zip` دون أي تعديل على الخط. لا تشملهما رخصة MIT؛ شروط استخدام الخط في [assets/fonts/KFGQPC_Hafs_LICENSE.txt](assets/fonts/KFGQPC_Hafs_LICENSE.txt): مجاني للاستخدام والنسخ والتوزيع، ولا يجوز بيعه ولا تعديله.
+

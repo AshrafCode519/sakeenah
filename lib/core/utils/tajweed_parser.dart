@@ -73,16 +73,22 @@ class TajweedParser {
   ];
 
   static final RegExp _maddRegex = RegExp(r'\u0653');
-  // In Tanzil/KFGQPC Uthmani text:
-  // - True Iqlab uses نۢ, ًۢ, ٌۢ, or ٍۭ (NOT ًۭ / ٌۭ which mark Idgham/Ikhfa).
+  // Both encodings of the Uthmani text are understood:
+  // - King Fahd Complex (the bundled Mushaf): sukun is U+06E1; tanween with
+  //   idgham/ikhfa is the open tanween U+08F0-U+08F2; iqlab is a single vowel
+  //   plus a small meem, U+06E2 above (fatha, damma) or U+06ED below (kasra).
+  // - Tanzil: iqlab is noon or fathatan/dammatan + U+06E2, or kasratan +
+  //   U+06ED, while fathatan/dammatan + U+06ED mark idgham/ikhfa.
   static final RegExp _iqlabExplicitRegex = RegExp(
-    r'ن\u0640?\u06E2|[\u064B\u064C]\u06E2|\u064D\u06ED',
+    r'نـ?ۢ|[ًٌَُ]ۢ|[ٍِ]ۭ',
   );
-  static final RegExp _inWordIqlabRegex = RegExp(r'ن[\u0652\u06E1]?\u0640?ب');
-  static final RegExp _qalqalahSukunRegex = RegExp(r'[قطبجد][\u0652\u06E1]');
+  static final RegExp _inWordIqlabRegex = RegExp(r'ن[ْۡ]?ـ?ب');
+  static final RegExp _qalqalahSukunRegex = RegExp(r'[قطبجد][ْۡ]');
   static final RegExp _qalqalahKubraRegex = RegExp(
-    r'[قطبجد][\u064E\u064F\u0650\u064C\u064D\u0651\u06E2\u06ED]*$',
+    r'[قطبجد][ً-ࣰّۭۢ-ࣲ]*$',
   );
+  // The King Fahd text attaches pause signs to the word before them.
+  static final RegExp _trailingWaqfRegex = RegExp(r'[ۖ-ۜ]+$');
   static final RegExp _shaddahNoonMeemRegex = RegExp(
     r'[نم][\u064E\u064F\u0650\u0670]*\u0651|[نم]\u0651|\u06E8',
   );
@@ -90,14 +96,20 @@ class TajweedParser {
   static final RegExp _inWordNoonIkhfaRegex = RegExp(
     r'ن(?=[تثجدذزسشصضطظفقك])',
   );
-  // Word ending with bare/sakin Noon or sequential/standard Tanween.
+  // Word ending with bare/sakin Noon or a tanween (standard, open, iqlab,
+  // or the Tanzil sequential form), maybe followed by its seat alef / alef
+  // maqsura, with a shadda or hamza between (e.g. kathiran, ghaniyyan,
+  // shay'an in the King Fahd spelling).
   static final RegExp _noonOrTanweenEndRegex = RegExp(
-    r'ن[\u0652\u06E1]?$|[\u064B\u064C]\u06ED[\u0627\u0649]?$|\u064D\u06E2$|[\u064B\u064C\u064D]$',
+    r'ن[ْۡ]?$'
+    r'|[ً-ࣰٍ-ࣲ][ّٔ]*[اى]?$'
+    r'|[ًٌ]ۭ[اى]?$|ٍۢ$'
+    r'|[َُ]ۢ[اى]?$|ِۭ$',
   );
-  // Bare or sakin Meem at end of word (e.g. هُم بِمُؤْمِنِينَ, قُلُوبِهِم مَّرَضٌ) indicates Ikhfa/Idgham Shafawi.
-  static final RegExp _bareMeemEndRegex = RegExp(r'م[\u0652\u06E1]?$');
+  // Bare or sakin Meem at end of word (e.g. hum bi-mu'minin) indicates Ikhfa/Idgham Shafawi.
+  static final RegExp _bareMeemEndRegex = RegExp(r'م[ْۡ]?$');
   static final RegExp _diacriticsRegex = RegExp(
-    r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u200F]',
+    r'[ـً-ٰٟۖ-ࣰۭ-ࣲ‏]',
   );
 
   static const Set<String> _waqfSymbols = {
@@ -131,6 +143,8 @@ class TajweedParser {
     bool isAyahEnd = false,
   }) {
     if (word.isEmpty || isWaqfSymbol(word)) return TajweedRule.none;
+    word = word.replaceAll(_trailingWaqfRegex, '');
+    if (word.isEmpty) return TajweedRule.none;
 
     final nextFirst =
         (nextWord != null && !isWaqfSymbol(nextWord)) ? _firstBaseLetter(nextWord) : '';

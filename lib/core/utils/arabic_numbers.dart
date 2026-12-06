@@ -54,8 +54,9 @@ class ArabicUtils {
   /// Strips Arabic diacritics/tashkeel and normalizes Alef, Ta Marbuta, and Alef Maksura for search.
   /// Digits come back as 0-9, so "\u0661\u0668" and "18" find the same thing.
   static String normalizeArabic(String input) {
+    // \u08F0-\u08F2: the open (sequential) tanween of the King Fahd text.
     final stripped = toLatinDigits(input).replaceAll(
-      RegExp(r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u200F]'),
+      RegExp(r'[\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u08F0-\u08F2\u200F]'),
       '',
     );
     return stripped
@@ -71,6 +72,18 @@ class ArabicUtils {
   /// Normalizes Uthmani orthography (dagger alef, silent waw/yeh, small letters, hamza carriers)
   /// so standard Imlaei Arabic queries match Uthmani Mushaf text reliably.
   static String normalizeForQuranSearch(String input) {
+    // A hamza seat drawn on a tatweel (سَيِّـَٔاتِ): the vowel may sit
+    // between the tatweel and the hamza.
+    input = input.replaceAll(
+      RegExp(r'ـ[ً-ࣰْ-ࣲ]+ٔ'),
+      'ء',
+    );
+    // The King Fahd text writes some hamzas as yeh or waw with a hamza
+    // below (تِلۡقَآيِٕ، ٱللُّؤۡلُوِٕ، ٱمۡرِيࣲٕ) where imlaei spelling has ئ / ؤ.
+    input = input.replaceAll(
+      RegExp(r'[يو][ً-ࣰْ-ࣲ]*ٕ'),
+      'ء',
+    );
     var s = input
         .replaceAll('\u0640\u0654', 'ء')
         .replaceAll('\u0640', '')
@@ -92,7 +105,7 @@ class ArabicUtils {
     s = s.replaceAll('\u06E5', 'و');
     s = s.replaceAll('\u06E8', 'ن');
     s = s.replaceAll(RegExp(r'ء[\u064E\u0653]?ا'), 'ا');
-    s = s.replaceAll(RegExp(r'[\u064B-\u065F\u06D6-\u06ED]'), '');
+    s = s.replaceAll(RegExp(r'[\u064B-\u065F\u06D6-\u06ED\u08F0-\u08F2]'), '');
     s = s.replaceAll(RegExp(r'[أإآٱ]'), 'ا');
     s = s.replaceAll('ة', 'ه');
     s = s.replaceAll('ى', 'ي');

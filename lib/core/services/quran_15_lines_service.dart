@@ -113,6 +113,11 @@ class Quran15LinesService {
     SajdahReference(surahNumber: 96, ayahNumber: 19, pageNumber: 597),
   ];
 
+  /// The basmalah as the King Fahd Complex text writes it (mark order kept
+  /// as published), for the basmalah row above each surah.
+  static const String basmalah =
+      'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+
   static const Map<String, String> availableTafseerEditions = {
     'ar.muyassar': 'التفسير الميسّر (بلا إنترنت)',
     'ar.jalalayn': 'تفسير الجلالين',
