@@ -49,6 +49,14 @@ android {
     buildTypes {
         release {
             val releaseSign = signingConfigs.findByName("release")
+            // CI sets this for pushes and tags: a published APK signed with a
+            // throwaway debug key can't be installed over the previous version.
+            if (releaseSign == null && System.getenv("SAKEENAH_REQUIRE_RELEASE_SIGNING") == "true") {
+                throw GradleException(
+                    "Release signing is required, but ANDROID_KEYSTORE_PATH, " +
+                        "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS or ANDROID_KEY_PASSWORD is missing."
+                )
+            }
             signingConfig = releaseSign ?: signingConfigs.getByName("debug")
         }
     }

@@ -41,7 +41,36 @@ jobs:
           flutter test
 
       - name: Build Android Release APK
-        run: flutter build apk --release
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # Pushes and tags must use the release key; pull requests (which get
+          # no secrets from forks) may fall back to a debug key.
+          SAKEENAH_REQUIRE_RELEASE_SIGNING: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/sakeenah-release.p12"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          fi
+          flutter build apk --release
+
+      - name: Verify APK signing certificate
+        if: github.event_name != 'pull_request'
+        env:
+          # SHA-256 of the permanent Sakeenah release certificate. Every
+          # published APK must carry it, or users can't update in place.
+          EXPECTED_CERT_SHA256: 02c1dca8f8337530dd1c6c94ae9e99010a5784fbfdbbab989cc474ae989fd914
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          ACTUAL=$("$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk \
+            | grep -m 1 'certificate SHA-256 digest' | awk '{print $NF}')
+          echo "APK certificate SHA-256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::The APK is not signed with the Sakeenah release key (expected $EXPECTED_CERT_SHA256)."
+            exit 1
+          fi
 
       - name: Prepare versioned Android APK
         run: |
