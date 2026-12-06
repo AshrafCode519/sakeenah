@@ -708,6 +708,88 @@ class StorageService {
     await _prefs?.setBool('fasting_reminder_enabled', value);
   }
 
+  // --- Ramadan mode ---
+
+  /// Shows the Ramadan card, the imsakiya entry and the iftar wording of the
+  /// Maghrib alert from mid-Sha'ban to Eid. On by default.
+  bool get ramadanModeEnabled =>
+      _prefs?.getBool('ramadan_mode_enabled') ?? true;
+  Future<void> setRamadanModeEnabled(bool value) async {
+    await _prefs?.setBool('ramadan_mode_enabled', value);
+  }
+
+  /// A reminder before Fajr on Ramadan days. Off by default.
+  bool get ramadanSuhoorReminderEnabled =>
+      _prefs?.getBool('ramadan_suhoor_reminder_enabled') ?? false;
+  Future<void> setRamadanSuhoorReminderEnabled(bool value) async {
+    await _prefs?.setBool('ramadan_suhoor_reminder_enabled', value);
+  }
+
+  static const List<int> suhoorReminderMinuteOptions = [30, 45, 60, 90];
+
+  /// Minutes before Fajr for the suhoor reminder.
+  int get ramadanSuhoorReminderMinutes {
+    final v = _prefs?.getInt('ramadan_suhoor_reminder_minutes') ?? 45;
+    return suhoorReminderMinuteOptions.contains(v) ? v : 45;
+  }
+
+  Future<void> setRamadanSuhoorReminderMinutes(int minutes) async {
+    if (!suhoorReminderMinuteOptions.contains(minutes)) return;
+    await _prefs?.setInt('ramadan_suhoor_reminder_minutes', minutes);
+  }
+
+  static const String ramadanFastedKind = 'fasted';
+  static const String ramadanTaraweehKind = 'taraweeh';
+
+  /// `{hijriYear: {kind: [day, ...]}}`; kinds are [ramadanFastedKind] and
+  /// [ramadanTaraweehKind].
+  Map<String, Map<String, List<int>>> _ramadanTracker() {
+    final raw = _prefs?.getString('ramadan_tracker_v1');
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return {};
+      final out = <String, Map<String, List<int>>>{};
+      decoded.forEach((year, kinds) {
+        if (kinds is! Map<String, dynamic>) return;
+        final perKind = <String, List<int>>{};
+        kinds.forEach((kind, days) {
+          if (days is! List) return;
+          perKind[kind] = days
+              .whereType<num>()
+              .map((d) => d.toInt())
+              .where((d) => d >= 1 && d <= 30)
+              .toSet()
+              .toList()
+            ..sort();
+        });
+        out[year] = perKind;
+      });
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Ramadan days of [hijriYear] marked as [kind].
+  Set<int> ramadanMarkedDays(int hijriYear, String kind) =>
+      (_ramadanTracker()['$hijriYear']?[kind] ?? const <int>[]).toSet();
+
+  Future<void> setRamadanDayMarked(
+    int hijriYear,
+    String kind,
+    int day, {
+    required bool marked,
+  }) async {
+    if (day < 1 || day > 30) return;
+    final tracker = _ramadanTracker();
+    final perKind = tracker.putIfAbsent('$hijriYear', () => {});
+    final days = (perKind[kind] ?? const <int>[]).toSet();
+    marked ? days.add(day) : days.remove(day);
+    perKind[kind] = days.toList()..sort();
+    await _prefs?.setString('ramadan_tracker_v1', jsonEncode(tracker));
+  }
+
   List<int> getScheduledAlarmIds() {
     final raw = _prefs?.getStringList('scheduled_alarm_ids_v1');
     if (raw == null) return const [];
@@ -817,6 +899,7 @@ class StorageService {
       'khatmahPlan': getKhatmahPlan()?.toJson(),
       'history': getHistoryMap().map((k, v) => MapEntry(k, v.toJson())),
       'totalTasbihCount': totalTasbihCount,
+      'ramadanTracker': _ramadanTracker(),
       'customLocation': customLoc?.toJson(),
       'settings': {
         'isDarkMode': isDarkMode,
@@ -838,6 +921,9 @@ class StorageService {
         'hijriOffsetDays': hijriOffsetDays,
         'qiyamReminderEnabled': qiyamReminderEnabled,
         'fastingReminderEnabled': fastingReminderEnabled,
+        'ramadanModeEnabled': ramadanModeEnabled,
+        'ramadanSuhoorReminderEnabled': ramadanSuhoorReminderEnabled,
+        'ramadanSuhoorReminderMinutes': ramadanSuhoorReminderMinutes,
         'selectedCountry': selectedCountry,
         'selectedCity': selectedCity,
         'selectedGovernorate': selectedGovernorate,
@@ -929,6 +1015,14 @@ class StorageService {
       final totalTasbih = (decoded['totalTasbihCount'] as num?)?.toInt();
       if (totalTasbih != null && totalTasbih >= 0) {
         await _prefs?.setInt('total_tasbih_count', totalTasbih);
+      }
+
+      final ramadan = decoded['ramadanTracker'];
+      if (ramadan is Map<String, dynamic>) {
+        await _prefs?.setString('ramadan_tracker_v1', jsonEncode(ramadan));
+        // Read back through the parser so bad entries are dropped.
+        final cleaned = _ramadanTracker();
+        await _prefs?.setString('ramadan_tracker_v1', jsonEncode(cleaned));
       }
 
       if (decoded.containsKey('customLocation')) {
@@ -1037,6 +1131,19 @@ class StorageService {
         if (settings['fastingReminderEnabled'] is bool) {
           await setFastingReminderEnabled(
             settings['fastingReminderEnabled'] as bool,
+          );
+        }
+        if (settings['ramadanModeEnabled'] is bool) {
+          await setRamadanModeEnabled(settings['ramadanModeEnabled'] as bool);
+        }
+        if (settings['ramadanSuhoorReminderEnabled'] is bool) {
+          await setRamadanSuhoorReminderEnabled(
+            settings['ramadanSuhoorReminderEnabled'] as bool,
+          );
+        }
+        if (settings['ramadanSuhoorReminderMinutes'] is num) {
+          await setRamadanSuhoorReminderMinutes(
+            (settings['ramadanSuhoorReminderMinutes'] as num).toInt(),
           );
         }
         final country = settings['selectedCountry'] as String?;

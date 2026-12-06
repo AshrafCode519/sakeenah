@@ -21,6 +21,9 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
         val enabled = when (kind) {
             AlarmScheduler.KIND_QIYAM -> prefs.getBoolean("flutter.qiyam_reminder_enabled", false)
             AlarmScheduler.KIND_FASTING -> prefs.getBoolean("flutter.fasting_reminder_enabled", false)
+            AlarmScheduler.KIND_SUHOOR ->
+                prefs.getBoolean("flutter.ramadan_mode_enabled", true) &&
+                    prefs.getBoolean("flutter.ramadan_suhoor_reminder_enabled", false)
             else -> prefs.getBoolean("flutter.prayer_notifications_enabled", true)
         }
         if (!enabled) return

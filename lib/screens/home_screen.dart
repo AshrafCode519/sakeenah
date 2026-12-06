@@ -5,6 +5,7 @@ import '../core/services/audio_service.dart';
 import '../core/services/desktop_window_service.dart';
 import '../core/services/prayer_times_service.dart';
 import '../core/services/quran_15_lines_service.dart';
+import '../core/services/ramadan_service.dart';
 import '../core/services/storage_service.dart';
 import '../core/services/system_notification_service.dart';
 import '../core/services/update_service.dart';
@@ -26,6 +27,8 @@ import 'prayers/prayers_screen.dart';
 import 'quran/ayah_card_screen.dart';
 import 'quran/quran_index_screen.dart';
 import 'quran/surah_reader_screen.dart';
+import 'ramadan/imsakiya_screen.dart';
+import 'ramadan/ramadan_card.dart';
 import 'settings/settings_screen.dart';
 import 'widgets/first_run_flow.dart';
 import 'widgets/floating_athkar_banner.dart';
@@ -60,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _floatingAthkarEnabled = true;
   int _floatingIntervalMinutes = 15;
   int _hijriOffsetDays = 0;
+  bool _ramadanMode = true;
   LocationModel _currentLocation = LocationsData.allLocations.first;
   PrayerTimeItem? _nextPrayer;
   List<PrayerTimeItem> _todayPrayers = const [];
@@ -179,10 +183,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       now,
       tomorrow: _tomorrowPrayers,
     );
-    if (next?.nameEnglish != _nextPrayer?.nameEnglish ||
-        next?.time != _nextPrayer?.time) {
+    final changed = next?.nameEnglish != _nextPrayer?.nameEnglish ||
+        next?.time != _nextPrayer?.time;
+    // The Ramadan card counts down to suhoor / iftar, so it is rebuilt on
+    // every tick while it shows a countdown.
+    final ramadanCountdown = _ramadanStatus(now)?.target != null;
+    if (changed || ramadanCountdown) {
       setState(() => _nextPrayer = next);
     }
+  }
+
+  RamadanStatus? _ramadanStatus(DateTime cityNow) {
+    if (!_ramadanMode || _todayPrayers.isEmpty) return null;
+    return RamadanService.statusAt(
+      cityNow,
+      today: _todayPrayers,
+      tomorrow: _tomorrowPrayers.isEmpty ? null : _tomorrowPrayers,
+      offsetDays: _hijriOffsetDays,
+    );
+  }
+
+  void _openImsakiya() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ImsakiyaScreen()),
+    ).then((_) => _loadState());
   }
 
   Future<void> _ensureTomorrowAfterIsha(DateTime now) async {
@@ -249,6 +274,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _floatingAthkarEnabled = storage.floatingAthkarEnabled;
       _floatingIntervalMinutes = storage.floatingIntervalMinutes;
       _hijriOffsetDays = storage.hijriOffsetDays;
+      _ramadanMode = storage.ramadanModeEnabled;
     });
 
     final prayers = await PrayerTimesService.fetchPrayerTimesWithFallback(loc);
@@ -612,6 +638,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final width = MediaQuery.of(context).size.width;
     final crossAxisCount = width >= 980 ? 4 : 2;
+    final cityNow = PrayerTimesService.nowInLocation(_currentLocation);
+    final ramadanStatus = _ramadanStatus(cityNow);
 
     return RefreshIndicator(
       onRefresh: _loadState,
@@ -634,6 +662,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onBookmarkResume: _openBookmarkReader,
                 onAyahTap: _openDailyAyahCard,
               ),
+              if (ramadanStatus != null)
+                RamadanHomeCard(
+                  status: ramadanStatus,
+                  cityNow: cityNow,
+                  onTap: _openImsakiya,
+                ),
               if (_floatingAthkarEnabled)
                 FloatingAthkarBanner(intervalMinutes: _floatingIntervalMinutes),
               WirdRingsCard(

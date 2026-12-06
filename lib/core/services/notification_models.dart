@@ -5,6 +5,9 @@ class ScheduledAlarm {
   static const String kindFasting = 'fasting';
   static const String kindRefresh = 'refresh';
 
+  /// The suhoor reminder before Fajr on Ramadan days.
+  static const String kindSuhoor = 'suhoor';
+
   /// Unique alarm id (also the PendingIntent request code on Android).
   final int id;
 

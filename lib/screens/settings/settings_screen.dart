@@ -20,6 +20,7 @@ import '../../models/app_update_info.dart';
 import '../../models/location_model.dart';
 import '../khatmah/khatmah_screen.dart';
 import '../prayers/widgets/country_city_picker_dialog.dart';
+import '../ramadan/imsakiya_screen.dart';
 import '../widgets/alert_health_banner.dart';
 import '../widgets/update_dialog.dart';
 import 'audio_downloads_screen.dart';
@@ -44,6 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _athanSoundEnabled = true;
   bool _qiyamReminderEnabled = false;
   bool _fastingReminderEnabled = false;
+  bool _ramadanMode = true;
   bool _hanafiAsr = false;
   int _hijriOffsetDays = 0;
   bool _minimizeToTray = true;
@@ -101,6 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _athanSoundEnabled = storage.athanSoundEnabled;
       _qiyamReminderEnabled = storage.qiyamReminderEnabled;
       _fastingReminderEnabled = storage.fastingReminderEnabled;
+      _ramadanMode = storage.ramadanModeEnabled;
       _hanafiAsr = storage.useHanafiAsr;
       _hijriOffsetDays = storage.hijriOffsetDays;
       _minimizeToTray = storage.minimizeToTrayOnClose;
@@ -731,6 +734,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await storage.setFastingReminderEnabled(val);
                         await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
                       },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      key: const ValueKey('ramadan_mode_switch'),
+                      secondary: const Icon(Icons.nightlight_round, color: AppColors.primary),
+                      title: Text('وضع رمضان', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                        'من منتصف شعبان إلى العيد: عدّاد السحور والإفطار في الرئيسية، والإمساكية، وتنبيه الإفطار عند المغرب',
+                        style: AppTypography.cairo(fontSize: 12),
+                      ),
+                      value: _ramadanMode,
+                      activeThumbColor: AppColors.primary,
+                      onChanged: (val) async {
+                        setState(() => _ramadanMode = val);
+                        final storage = await StorageService.getInstance();
+                        await storage.setRamadanModeEnabled(val);
+                        await SystemNotificationService.instance.scheduleUpcomingPrayerAlarms();
+                      },
+                    ),
+                    ListTile(
+                      key: const ValueKey('open_imsakiya'),
+                      enabled: _ramadanMode,
+                      leading: const Icon(Icons.calendar_month_rounded, color: AppColors.primary),
+                      title: Text('إمساكية رمضان وتذكير السحور', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text('مواعيد الشهر كاملاً، وتذكير قبل الفجر، وختمة رمضان', style: AppTypography.cairo(fontSize: 12)),
+                      trailing: const Icon(Icons.chevron_left_rounded),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const ImsakiyaScreen()),
+                      ),
                     ),
                     const Divider(height: 1),
                     SwitchListTile(

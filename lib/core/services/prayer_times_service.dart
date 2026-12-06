@@ -102,9 +102,25 @@ class PrayerTimesService {
   static final Map<String, String> _apiHijriDates = {};
 
   /// The API's Hijri date per Gregorian `yyyy-MM-dd`, as numbers, so a
-  /// user offset can be applied on top of it.
-  static final Map<String, ({int day, String monthAr, int year})>
+  /// user offset can be applied on top of it. [month] is 1–12, or 0 when the
+  /// response did not include it.
+  static final Map<String, ({int day, int month, String monthAr, int year})>
       _apiHijriParts = {};
+
+  static const List<String> hijriMonthNames = [
+    'محرم',
+    'صفر',
+    'ربيع الأول',
+    'ربيع الآخر',
+    'جمادى الأولى',
+    'جمادى الآخرة',
+    'رجب',
+    'شعبان',
+    'رمضان',
+    'شوال',
+    'ذو القعدة',
+    'ذو الحجة',
+  ];
 
   /// `hh:mm` with Arabic digits and ص/م.
   static String formatTimeArabic(DateTime t) {
@@ -696,13 +712,19 @@ class PrayerTimesService {
           final day = hijri['day']?.toString() ?? '';
           final monthAr = hijri['month']?['ar']?.toString() ?? '';
           final year = hijri['year']?.toString() ?? '';
+          final monthNumber =
+              int.tryParse(hijri['month']?['number']?.toString() ?? '') ?? 0;
           if (day.isNotEmpty && monthAr.isNotEmpty && year.isNotEmpty) {
             final dInt = int.tryParse(day) ?? 1;
             _apiHijriDates[dateKeyForHijri] = '$dInt $monthAr $year هـ';
             final yInt = int.tryParse(year);
             if (yInt != null) {
-              _apiHijriParts[dateKeyForHijri] =
-                  (day: dInt, monthAr: monthAr, year: yInt);
+              _apiHijriParts[dateKeyForHijri] = (
+                day: dInt,
+                month: monthNumber >= 1 && monthNumber <= 12 ? monthNumber : 0,
+                monthAr: monthAr,
+                year: yInt,
+              );
             }
           }
         }
@@ -830,16 +852,58 @@ class PrayerTimesService {
     return getApproximateHijriDate(target);
   }
 
+  /// The Hijri date of the daytime of [cityDate] as numbers (month 1–12),
+  /// with the same rules as [hijriDateLabel]: [offsetDays] moves it by exactly
+  /// that many days on top of the API's date, and the tabular calendar is
+  /// used only when no API date is near. It does not move at Maghrib; callers
+  /// that care about the evening (e.g. the first night of Ramadan) look at
+  /// the next day.
+  static ({int day, int month, int year}) hijriPartsFor(
+    DateTime cityDate, {
+    int offsetDays = 0,
+  }) {
+    final shift = offsetDays.clamp(-2, 2);
+    final target = DateTime(cityDate.year, cityDate.month, cityDate.day + shift);
+
+    final direct = _apiHijriParts[_formatYmd(target)];
+    if (direct != null && direct.month > 0) {
+      return (day: direct.day, month: direct.month, year: direct.year);
+    }
+    for (int distance = 1; distance <= 3; distance++) {
+      for (final sign in const [-1, 1]) {
+        final anchor = DateTime(
+          target.year,
+          target.month,
+          target.day + sign * distance,
+        );
+        final parts = _apiHijriParts[_formatYmd(anchor)];
+        if (parts == null || parts.month < 1) continue;
+        final day = parts.day - sign * distance;
+        if (day >= 1 && day <= 29) {
+          return (day: day, month: parts.month, year: parts.year);
+        }
+      }
+    }
+    final t = tabularHijriFromGregorian(target.year, target.month, target.day);
+    return (day: t.day, month: t.month, year: t.year);
+  }
+
   @visibleForTesting
   static void debugSetApiHijri(
     DateTime gregorian, {
     required int day,
     required String monthAr,
     required int year,
+    int? month,
   }) {
     final key = _formatYmd(gregorian);
     _apiHijriDates[key] = '$day $monthAr $year هـ';
-    _apiHijriParts[key] = (day: day, monthAr: monthAr, year: year);
+    _apiHijriParts[key] = (
+      day: day,
+      month: month ?? hijriMonthNames.indexOf(monthAr) + 1,
+      monthAr: monthAr,
+      year: year,
+    );
   }
 
   @visibleForTesting
@@ -1338,21 +1402,6 @@ class PrayerTimesService {
     final hijriYear = hijri.year;
     final hijriMonth = hijri.month;
     final hijriDay = hijri.day;
-
-    const months = [
-      'محرم',
-      'صفر',
-      'ربيع الأول',
-      'ربيع الآخر',
-      'جمادى الأولى',
-      'جمادى الآخرة',
-      'رجب',
-      'شعبان',
-      'رمضان',
-      'شوال',
-      'ذو القعدة',
-      'ذو الحجة',
-    ];
-    return '$hijriDay ${months[(hijriMonth - 1).clamp(0, 11)]} $hijriYear هـ';
+    return '$hijriDay ${hijriMonthNames[(hijriMonth - 1).clamp(0, 11)]} $hijriYear هـ';
   }
 }

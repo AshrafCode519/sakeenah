@@ -8,6 +8,7 @@ import 'audio_service.dart';
 import 'notification_models.dart';
 import 'platform_notifier.dart';
 import 'prayer_times_service.dart';
+import 'ramadan_service.dart';
 import 'storage_service.dart';
 
 typedef NotificationDispatcher = Future<bool> Function(
@@ -32,6 +33,15 @@ class SystemNotificationService {
 
   static bool get supportsNativeNotifications =>
       !kIsWeb && PlatformNotifier.supportsNativeNotifications;
+
+  /// The Maghrib alert on a Ramadan day.
+  static const String iftarAlertTitle = 'حان موعد الإفطار • أذان المغرب';
+  static const String iftarDua =
+      'ذهب الظمأ، وابتلّت العروق، وثبت الأجر إن شاء الله';
+
+  static String suhoorReminderBody(int minutesBeforeFajr) =>
+      'باقٍ ${ArabicUtils.toArabicDigits(minutesBeforeFajr)} دقيقة على أذان '
+      'الفجر • تسحّروا فإن في السحور بركة';
 
   /// Attaches a lifecycle owner (e.g. HomeScreen) and starts the periodic scheduler.
   void attach() {
@@ -168,9 +178,12 @@ class SystemNotificationService {
     if (kIsWeb || !PlatformNotifier.supportsScheduledNotifications) return;
     try {
       final storage = await StorageService.getInstance();
+      final suhoorOn = storage.ramadanModeEnabled &&
+          storage.ramadanSuhoorReminderEnabled;
       final anyEnabled = storage.prayerNotificationsEnabled ||
           storage.qiyamReminderEnabled ||
-          storage.fastingReminderEnabled;
+          storage.fastingReminderEnabled ||
+          suhoorOn;
       if (!storage.systemNotificationsEnabled || !anyEnabled) {
         await PlatformNotifier.replaceScheduledNotifications(const []);
         await storage.saveScheduledAlarmIds(const []);
@@ -191,6 +204,9 @@ class SystemNotificationService {
         date: DateTime(today.year, today.month, today.day - 1),
         hanafiAsr: storage.useHanafiAsr,
       );
+      // getPrayerTimesForDays has just loaded the API's Hijri dates for
+      // these days, so Ramadan days follow the same calendar as the app.
+      final offset = storage.hijriOffsetDays;
       final alarms = planAlarms(
         loc: loc,
         days: days,
@@ -199,6 +215,11 @@ class SystemNotificationService {
         includePrayers: storage.prayerNotificationsEnabled,
         includeQiyam: storage.qiyamReminderEnabled,
         includeFasting: storage.fastingReminderEnabled,
+        isRamadanDay: storage.ramadanModeEnabled
+            ? (d) => RamadanService.isRamadanDate(d, offsetDays: offset)
+            : null,
+        suhoorReminderMinutes:
+            suhoorOn ? storage.ramadanSuhoorReminderMinutes : 0,
       );
       await PlatformNotifier.replaceScheduledNotifications(alarms);
       await storage.saveScheduledAlarmIds(alarms.map((a) => a.id).toList());
@@ -212,7 +233,12 @@ class SystemNotificationService {
   /// today). Only reminders after [now] are returned, sorted by time.
   ///
   /// Ids are `2000 + (day + 1) * 10 + slot`: slots 0–5 follow the prayer list
-  /// (1 = sunrise, never scheduled), 6 = Qiyam, 7 = fasting, 8 = "open the app".
+  /// (1 = sunrise, never scheduled), 6 = Qiyam, 7 = fasting, 8 = "open the
+  /// app", 9 = suhoor.
+  ///
+  /// [isRamadanDay] marks fasting days (city dates): their Maghrib alert is
+  /// worded for iftar, and when [suhoorReminderMinutes] is above 0 a suhoor
+  /// reminder comes that many minutes before their Fajr.
   @visibleForTesting
   static List<ScheduledAlarm> planAlarms({
     required LocationModel loc,
@@ -222,6 +248,8 @@ class SystemNotificationService {
     required bool includePrayers,
     required bool includeQiyam,
     required bool includeFasting,
+    bool Function(DateTime cityDate)? isRamadanDay,
+    int suhoorReminderMinutes = 0,
   }) {
     final alarms = <ScheduledAlarm>[];
     int alarmId(int dayIndex, int slot) => 2000 + (dayIndex + 1) * 10 + slot;
@@ -254,18 +282,38 @@ class SystemNotificationService {
 
     for (int d = 0; d < days.length; d++) {
       final items = days[d].items;
+      final ramadan = isRamadanDay?.call(days[d].cityDate) ?? false;
       if (includePrayers) {
         for (int i = 0; i < items.length; i++) {
           final p = items[i];
           if (p.nameEnglish == 'Sunrise') continue;
           final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
+          final iftar = ramadan && p.nameEnglish == 'Maghrib';
           add(
             id: alarmId(d, i),
             notifyId: 400 + i,
-            title: 'حان الآن موعد أذان ${p.nameArabic}',
-            body: '${loc.shortDisplayName} • $timeStr',
+            title: iftar
+                ? iftarAlertTitle
+                : 'حان الآن موعد أذان ${p.nameArabic}',
+            body: iftar
+                ? '$iftarDua\n${loc.shortDisplayName} • $timeStr'
+                : '${loc.shortDisplayName} • $timeStr',
             cityWallTime: p.time,
             kind: ScheduledAlarm.kindPrayer,
+          );
+        }
+      }
+      if (ramadan && suhoorReminderMinutes > 0) {
+        final fajr = timeOf(items, 'Fajr');
+        if (fajr != null) {
+          add(
+            id: alarmId(d, 9),
+            notifyId: 410,
+            title: 'وقت السحور',
+            body: suhoorReminderBody(suhoorReminderMinutes),
+            cityWallTime:
+                fajr.subtract(Duration(minutes: suhoorReminderMinutes)),
+            kind: ScheduledAlarm.kindSuhoor,
           );
         }
       }
@@ -466,6 +514,11 @@ class SystemNotificationService {
       String keyFor(DateTime d) =>
           '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
       final dateKey = keyFor(cityNow);
+      final ramadanToday = storage.ramadanModeEnabled &&
+          RamadanService.isRamadanDate(
+            DateTime(cityNow.year, cityNow.month, cityNow.day),
+            offsetDays: storage.hijriOffsetDays,
+          );
       if (storage.prayerNotificationsEnabled) {
         for (int i = 0; i < prayers.length; i++) {
           final p = prayers[i];
@@ -476,9 +529,14 @@ class SystemNotificationService {
               !storage.wasPrayerNotifiedToday(dateKey, p.nameEnglish)) {
             await storage.markPrayerNotifiedToday(dateKey, p.nameEnglish);
             final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
+            final iftar = ramadanToday && p.nameEnglish == 'Maghrib';
             await showNotification(
-              title: 'حان الآن موعد أذان ${p.nameArabic}',
-              body: '${loc.shortDisplayName} • $timeStr',
+              title: iftar
+                  ? iftarAlertTitle
+                  : 'حان الآن موعد أذان ${p.nameArabic}',
+              body: iftar
+                  ? '$iftarDua\n${loc.shortDisplayName} • $timeStr'
+                  : '${loc.shortDisplayName} • $timeStr',
               id: 300 + i,
               dispatcher: dispatcher,
             );
@@ -518,6 +576,25 @@ class SystemNotificationService {
               title: 'الثلث الأخير من الليل • قيام الليل',
               body: 'حان وقت المناجاة والاستغفار بالأسحار',
               id: 310,
+              dispatcher: dispatcher,
+            );
+          }
+        }
+      }
+      if (ramadanToday && storage.ramadanSuhoorReminderEnabled) {
+        final minutes = storage.ramadanSuhoorReminderMinutes;
+        for (final p in prayers) {
+          if (p.nameEnglish != 'Fajr') continue;
+          final remindAt = p.time.subtract(Duration(minutes: minutes));
+          final diff = cityNow.difference(remindAt).inSeconds;
+          if (diff >= 0 &&
+              diff <= 180 &&
+              !storage.wasPrayerNotifiedToday(dateKey, 'Suhoor')) {
+            await storage.markPrayerNotifiedToday(dateKey, 'Suhoor');
+            await showNotification(
+              title: 'وقت السحور',
+              body: suhoorReminderBody(minutes),
+              id: 312,
               dispatcher: dispatcher,
             );
           }

@@ -27,6 +27,7 @@ object AlarmScheduler {
     const val KIND_QIYAM = "qiyam"
     const val KIND_FASTING = "fasting"
     const val KIND_REFRESH = "refresh"
+    const val KIND_SUHOOR = "suhoor"
 
     /** Fixed ids used by app versions before 3.2; cancelled on every replace. */
     private val LEGACY_IDS = 400..408

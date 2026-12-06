@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/services/prayer_times_service.dart';
+import '../../core/services/ramadan_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/system_notification_service.dart';
 import '../../core/utils/arabic_numbers.dart';
 import '../../data/locations_data.dart';
 import '../../models/location_model.dart';
+import '../ramadan/imsakiya_screen.dart';
+import '../ramadan/ramadan_card.dart';
 import '../widgets/alert_health_banner.dart';
 import '../widgets/tab_reactivation.dart';
 import 'widgets/country_city_picker_dialog.dart';
@@ -27,6 +30,7 @@ class _PrayersScreenState extends State<PrayersScreen>
   int _methodOverride = 0;
   bool _hanafiAsr = false;
   int _hijriOffsetDays = 0;
+  bool _ramadanMode = true;
   bool _isLoading = true;
 
   /// A reload with times already on screen: they stay visible (and the
@@ -100,6 +104,7 @@ class _PrayersScreenState extends State<PrayersScreen>
     final methodOverride = storage.prayerCalculationMethodOverride;
     final hanafi = storage.useHanafiAsr;
     final hijriOffset = storage.hijriOffsetDays;
+    final ramadanMode = storage.ramadanModeEnabled;
     final loc = PrayerTimesService.applyMethodOverride(baseLoc, methodOverride);
     final now = PrayerTimesService.nowInLocation(loc);
 
@@ -109,6 +114,7 @@ class _PrayersScreenState extends State<PrayersScreen>
         _methodOverride = methodOverride;
         _hanafiAsr = hanafi;
         _hijriOffsetDays = hijriOffset;
+        _ramadanMode = ramadanMode;
         if (_prayers.isEmpty) {
           _isLoading = true;
         } else {
@@ -621,6 +627,21 @@ class _PrayersScreenState extends State<PrayersScreen>
                     },
                   ),
                   const SizedBox(height: 24),
+                  if (_ramadanMode &&
+                      RamadanService.inSeason(
+                        PrayerTimesService.nowInLocation(_currentLocation),
+                        offsetDays: _hijriOffsetDays,
+                      )) ...[
+                    ImsakiyaEntryCard(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ImsakiyaScreen(),
+                        ),
+                      ).then((_) => _loadLocationAndPrayers()),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   // Qibla direction (live compass on phones with a sensor)
                   QiblaCompassCard(location: _currentLocation),
                   if (nightThirds != null) ...[
