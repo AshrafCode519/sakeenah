@@ -308,8 +308,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     ),
                     child: SingleChildScrollView(
                       child: Text(
-                        info.changelog.isNotEmpty
-                            ? info.changelog
+                        UpdateService.formatChangelogForDisplay(info.changelog)
+                                .isNotEmpty
+                            ? UpdateService.formatChangelogForDisplay(
+                                info.changelog,
+                              )
                             : 'تحسينات عامة في الأداء وإصلاحات لثبات التطبيق.',
                         style: AppTypography.cairo(
                           fontSize: 12.5,

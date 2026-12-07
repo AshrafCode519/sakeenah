@@ -197,7 +197,12 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
       _followRecitation = true;
       return;
     }
-    if (!_audioService.isContinuousMode.value) return;
+    final isSurahStream = _audioService.currentSurahPlaying.value != null;
+    if (isSurahStream) {
+      if (!_syncPageWithSurahAudio || !_isMushafPageView) return;
+    } else if (!_audioService.isContinuousMode.value) {
+      return;
+    }
     final targetPage = Quran15LinesService.instance.getPageForGlobalAyah(active);
     if (_isPageVisible(targetPage)) {
       // The recitation has reached the page being read: follow it again.
@@ -205,6 +210,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
       return;
     }
     if (_followRecitation) {
+      if (isSurahStream) _lastSyncedAudioPage = targetPage;
       _jumpToPage(targetPage);
     }
   }
@@ -269,6 +275,7 @@ class _SurahReaderScreenState extends State<SurahReaderScreen> {
 
   void _onSurahAudioProgress() {
     if (!mounted || !_syncPageWithSurahAudio || !_isMushafPageView) return;
+    if (_audioService.hasExactSurahTiming.value) return;
     if (_lastSyncedAudioPage != null && _lastSyncedAudioPage != _currentPage) {
       return;
     }

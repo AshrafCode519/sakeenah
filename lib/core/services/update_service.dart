@@ -125,6 +125,38 @@ class UpdateService {
     );
   }
 
+  /// Cleans Markdown syntax and strips English "Full Changelog" lines so the
+  /// in-app update dialog reads naturally in Arabic.
+  static String formatChangelogForDisplay(String raw) {
+    if (raw.trim().isEmpty) return '';
+    final lines = <String>[];
+    for (final rawLine in raw.split('\n')) {
+      var line = rawLine.trim();
+      if (line.isEmpty) {
+        if (lines.isNotEmpty && lines.last.isNotEmpty) lines.add('');
+        continue;
+      }
+      if (RegExp(r'^\*{0,2}Full Changelog\*{0,2}\s*:', caseSensitive: false)
+          .hasMatch(line)) {
+        continue;
+      }
+      line = line.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
+      line = line.replaceAllMapped(
+        RegExp(r'\[([^\]]+)\]\([^\)]+\)'),
+        (m) => m.group(1) ?? '',
+      );
+      line = line.replaceAll('**', '').replaceAll('__', '');
+      if (line.startsWith('- ') || line.startsWith('* ')) {
+        line = '• ${line.substring(2).trim()}';
+      }
+      lines.add(line);
+    }
+    while (lines.isNotEmpty && lines.last.isEmpty) {
+      lines.removeLast();
+    }
+    return lines.join('\n').trim();
+  }
+
   static UpdateAsset? pickBestAssetForPlatform(AppUpdateInfo info) {
     if (kIsWeb) return null;
     return PlatformUpdater.pickBestAsset(info.assets);

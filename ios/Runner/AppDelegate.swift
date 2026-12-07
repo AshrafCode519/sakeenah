@@ -1,10 +1,14 @@
 import Flutter
 import UIKit
 import UserNotifications
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var notificationsChannel: FlutterMethodChannel?
+  private var widgetsChannel: FlutterMethodChannel?
   private let foregroundPresenter = ForegroundNotificationPresenter()
 
   override func application(
@@ -28,6 +32,28 @@ import UserNotifications
       SakeenahNotifications.handle(call, result: result)
     }
     notificationsChannel = channel
+
+    let wChannel = FlutterMethodChannel(
+      name: "com.sakeenah.sakeenah/widgets",
+      binaryMessenger: registrar.messenger()
+    )
+    wChannel.setMethodCallHandler { call, result in
+      if call.method == "updateWidgets", let args = call.arguments as? [String: Any] {
+        let store = UserDefaults(suiteName: "group.com.sakeenah.sakeenah") ?? UserDefaults.standard
+        for (key, value) in args {
+          store.set(value, forKey: "widget_\(key)")
+        }
+        #if canImport(WidgetKit)
+        if #available(iOS 14.0, *) {
+          WidgetCenter.shared.reloadAllTimelines()
+        }
+        #endif
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    widgetsChannel = wChannel
   }
 }
 

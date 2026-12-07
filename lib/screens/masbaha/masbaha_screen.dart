@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/islamic_patterns.dart';
 import '../../data/athkar_data.dart';
 import '../../core/utils/arabic_numbers.dart';
+import '../../core/services/home_widget_service.dart';
 import '../../core/services/storage_service.dart';
 import '../widgets/tab_reactivation.dart';
 
@@ -52,6 +53,7 @@ class _MasbahaScreenState extends State<MasbahaScreen>
   void onTabShownAgain() => _loadStoredCounts();
 
   Future<void> _loadStoredCounts() async {
+    await HomeWidgetService.syncDhikrFromWidgets();
     final storage = await StorageService.getInstance();
     if (!mounted) return;
     setState(() {
@@ -80,6 +82,7 @@ class _MasbahaScreenState extends State<MasbahaScreen>
       dhikr: _selectedDhikr,
       vibration: _vibrationEnabled,
     );
+    await HomeWidgetService.syncFromApp();
   }
 
   Future<void> _onTapMasbaha() async {

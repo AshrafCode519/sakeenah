@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_next_prayer_desc">مواقيت الصلاة: الصلاة القادمة والعد التنازلي</string>
+    <string name="widget_ayah_desc">آية اليوم من القرآن الكريم</string>
+    <string name="widget_dhikr_desc">عدّاد التسبيح والأذكار السريع</string>
+</resources>

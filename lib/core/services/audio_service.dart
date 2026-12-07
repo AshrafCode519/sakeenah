@@ -2,6 +2,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import '../../data/quran_data.dart';
 import 'audio_cache_helper.dart';
+import 'ayah_timing_service.dart';
 import 'desktop_window_service.dart';
 import 'media_session_bridge.dart';
 import 'quran_15_lines_service.dart';
@@ -43,7 +44,9 @@ class QuranAudioService {
   final ValueNotifier<int?> rangeEndAyah = ValueNotifier<int?>(null);
   final ValueNotifier<double> playbackSpeed = ValueNotifier<double>(1.0);
   final ValueNotifier<double> surahPlaybackProgress = ValueNotifier<double>(0.0);
+  final ValueNotifier<bool> hasExactSurahTiming = ValueNotifier<bool>(false);
   final ValueNotifier<String> reciterNotifier = ValueNotifier<String>(defaultReciterId);
+  List<AyahTimingSegment> _activeSurahTiming = const [];
 
   /// The latest playback failure (no connection, server error...). The app
   /// shows it as a message; before this, failures were only logged.
@@ -104,9 +107,12 @@ class QuranAudioService {
       if (state == PlayerState.stopped &&
           !_internalStop &&
           activeStreamTitle.value != null) {
+        currentAyahPlaying.value = null;
         currentSurahPlaying.value = null;
         activeStreamTitle.value = null;
         isLiveRadioPlaying.value = false;
+        _activeSurahTiming = const [];
+        hasExactSurahTiming.value = false;
         _currentTrackDuration = Duration.zero;
         surahPlaybackProgress.value = 0.0;
         _syncDesktopWindowTitle();
@@ -121,6 +127,11 @@ class QuranAudioService {
         final ratio = (pos.inMilliseconds / _currentTrackDuration.inMilliseconds)
             .clamp(0.0, 1.0);
         surahPlaybackProgress.value = ratio;
+      }
+      if (currentSurahPlaying.value != null &&
+          !isLiveRadioPlaying.value &&
+          _activeSurahTiming.isNotEmpty) {
+        applySurahPositionForTiming(pos.inMilliseconds);
       }
     });
     p.onPlayerComplete.listen((_) => _handleAyahCompleted());
@@ -340,6 +351,8 @@ class QuranAudioService {
       currentAyahPlaying.value = null;
       clearRangeLoop();
       isLiveRadioPlaying.value = false;
+      _activeSurahTiming = const [];
+      hasExactSurahTiming.value = false;
       currentSurahPlaying.value = clampedSurah;
       _currentTrackDuration = Duration.zero;
       surahPlaybackProgress.value = 0.0;
@@ -347,6 +360,7 @@ class QuranAudioService {
           'سورة $surahName • الشيخ محمود علي البنا (المصحف المجود - الإذاعة المصرية)';
       isPaused.value = false;
       _syncDesktopWindowTitle();
+      _loadSurahTiming(clampedSurah, seq);
 
       await player.setPlaybackRate(playbackSpeed.value);
       if (!kIsWeb) {
@@ -371,6 +385,44 @@ class QuranAudioService {
     }
   }
 
+  Future<void> _loadSurahTiming(int surahNumber, int seq) async {
+    final segments = await AyahTimingService.instance.getTimingForSurah(
+      surahNumber: surahNumber,
+    );
+    if (seq != _playSeq || currentSurahPlaying.value != surahNumber) return;
+    if (segments.isEmpty) return;
+    _activeSurahTiming = segments;
+    hasExactSurahTiming.value = true;
+  }
+
+  /// Updates [currentAyahPlaying] from [positionMs] when per-ayah timing
+  /// data is loaded for the currently playing surah.
+  @visibleForTesting
+  void applySurahPositionForTiming(int positionMs) {
+    final surah = currentSurahPlaying.value;
+    if (surah == null || _activeSurahTiming.isEmpty) return;
+    final ayahInSurah = AyahTimingService.findAyahAtPosition(
+      _activeSurahTiming,
+      positionMs,
+    );
+    if (ayahInSurah == null) return;
+    final globalAyah = Quran15LinesService.getGlobalAyahNumber(
+      surah,
+      ayahInSurah,
+    );
+    if (currentAyahPlaying.value != globalAyah) {
+      currentAyahPlaying.value = globalAyah;
+    }
+  }
+
+  @visibleForTesting
+  void setSurahTimingForTests(int surahNumber, List<AyahTimingSegment> segments) {
+    currentSurahPlaying.value = surahNumber;
+    isLiveRadioPlaying.value = false;
+    _activeSurahTiming = segments;
+    hasExactSurahTiming.value = segments.isNotEmpty;
+  }
+
   Future<void> toggleLiveEgyptianQuranRadio() async {
     if (isLiveRadioPlaying.value) {
       await stop();
@@ -386,6 +438,8 @@ class QuranAudioService {
 
       currentAyahPlaying.value = null;
       currentSurahPlaying.value = null;
+      _activeSurahTiming = const [];
+      hasExactSurahTiming.value = false;
       _currentTrackDuration = Duration.zero;
       surahPlaybackProgress.value = 0.0;
       clearRangeLoop();
@@ -442,6 +496,8 @@ class QuranAudioService {
       currentSurahPlaying.value = null;
       activeStreamTitle.value = null;
       isLiveRadioPlaying.value = false;
+      _activeSurahTiming = const [];
+      hasExactSurahTiming.value = false;
 
       if (continuous != null) {
         isContinuousMode.value = continuous;
@@ -512,9 +568,12 @@ class QuranAudioService {
     if (_internalStop) return;
     final seqAtComplete = _playSeq;
     if (activeStreamTitle.value != null) {
+      currentAyahPlaying.value = null;
       currentSurahPlaying.value = null;
       activeStreamTitle.value = null;
       isLiveRadioPlaying.value = false;
+      _activeSurahTiming = const [];
+      hasExactSurahTiming.value = false;
       surahPlaybackProgress.value = 0.0;
       isPlaying.value = false;
       isPaused.value = false;
@@ -635,6 +694,8 @@ class QuranAudioService {
     currentSurahPlaying.value = null;
     activeStreamTitle.value = null;
     isLiveRadioPlaying.value = false;
+    _activeSurahTiming = const [];
+    hasExactSurahTiming.value = false;
     _currentTrackDuration = Duration.zero;
     surahPlaybackProgress.value = 0.0;
     isPlaying.value = false;

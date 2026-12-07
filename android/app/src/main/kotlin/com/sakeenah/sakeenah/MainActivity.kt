@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private val compassChannelName = "com.sakeenah.sakeenah/compass"
     private val locationChannelName = "com.sakeenah.sakeenah/location"
     private val mediaChannelName = "com.sakeenah.sakeenah/media"
+    private val widgetsChannelName = "com.sakeenah.sakeenah/widgets"
     private var mediaCommandListener: ((String) -> Unit)? = null
     private val notificationPermRequestCode = 1001
     private val locationPermRequestCode = 1002
@@ -87,6 +88,24 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getCurrentLocation" -> requestLocationAsync(result)
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, widgetsChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "updateWidgets" -> {
+                        val args = call.arguments as? Map<*, *>
+                        if (args != null) {
+                            HomeWidgetStore.saveFromFlutter(applicationContext, args)
+                            SakeenahWidgets.refreshAll(applicationContext)
+                        }
+                        result.success(null)
+                    }
+                    "consumeWidgetDhikrDelta" -> {
+                        result.success(HomeWidgetStore.consumeDhikrDelta(applicationContext))
+                    }
                     else -> result.notImplemented()
                 }
             }

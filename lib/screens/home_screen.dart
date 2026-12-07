@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/services/audio_service.dart';
 import '../core/services/desktop_window_service.dart';
+import '../core/services/home_widget_service.dart';
 import '../core/services/prayer_times_service.dart';
 import '../core/services/quran_15_lines_service.dart';
 import '../core/services/ramadan_service.dart';
@@ -297,6 +298,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _dailyAyah = DailyAyat.ayahFor(now);
     });
     _ensureTomorrowAfterIsha(now);
+    HomeWidgetService.syncDhikrFromWidgets().then((_) {
+      HomeWidgetService.syncFromApp(
+        todayPrayers: prayers,
+        tomorrowPrayers: _tomorrowPrayers.isEmpty ? null : _tomorrowPrayers,
+      );
+    });
   }
 
   void _openBookmarkReader() {

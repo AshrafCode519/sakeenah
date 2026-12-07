@@ -41,6 +41,44 @@
             android:name=".NotificationAlarmReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".NextPrayerWidgetProvider"
+            android:exported="true"
+            android:label="الصلاة القادمة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_prayer_info" />
+        </receiver>
+
+        <receiver
+            android:name=".AyahOfDayWidgetProvider"
+            android:exported="true"
+            android:label="آية اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ayah_of_day_info" />
+        </receiver>
+
+        <receiver
+            android:name=".DhikrWidgetProvider"
+            android:exported="true"
+            android:label="عدّاد الأذكار">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sakeenah.sakeenah.widget.INCREMENT_DHIKR" />
+                <action android:name="com.sakeenah.sakeenah.widget.NEXT_DHIKR" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_dhikr_info" />
+        </receiver>
+
         <service
             android:name=".MediaPlaybackService"
             android:exported="false"
