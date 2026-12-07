@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-fileprivate enum SakeenahWidgetDefaults {
+enum SakeenahWidgetDefaults {
   static let suiteName = "group.com.sakeenah.sakeenah"
 
   static var store: UserDefaults {
@@ -17,7 +17,7 @@ fileprivate enum SakeenahWidgetDefaults {
   }
 }
 
-fileprivate struct SakeenahEntry: TimelineEntry {
+struct SakeenahEntry: TimelineEntry {
   let date: Date
   let cityName: String
   let hijriDate: String
@@ -31,7 +31,7 @@ fileprivate struct SakeenahEntry: TimelineEntry {
   let dhikrTarget: Int
 }
 
-fileprivate struct SakeenahProvider: TimelineProvider {
+struct SakeenahProvider: TimelineProvider {
   func placeholder(in context: Context) -> SakeenahEntry {
     loadEntry(at: Date())
   }
@@ -85,7 +85,7 @@ fileprivate struct SakeenahProvider: TimelineProvider {
   }
 }
 
-fileprivate extension Color {
+extension Color {
   static let sakeenahEmeraldDark = Color(red: 0.04, green: 0.18, blue: 0.14)
   static let sakeenahEmerald = Color(red: 0.08, green: 0.33, blue: 0.25)
   static let sakeenahGold = Color(red: 0.83, green: 0.69, blue: 0.22)
@@ -93,7 +93,7 @@ fileprivate extension Color {
 }
 
 @available(iOS 14.0, *)
-fileprivate struct WidgetCardBackground: ViewModifier {
+struct WidgetCardBackground: ViewModifier {
   func body(content: Content) -> some View {
     let grad = LinearGradient(
       colors: [.sakeenahEmeraldDark, .sakeenahEmerald],
