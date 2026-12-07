@@ -4,6 +4,7 @@ import '../../models/khatmah_plan.dart';
 import '../../models/location_model.dart';
 import '../../models/quran_bookmark.dart';
 import '../utils/time_zone_rules.dart';
+import 'adhan_sounds.dart';
 import 'audio_service.dart';
 
 class StorageService {
@@ -661,9 +662,102 @@ class StorageService {
   }
 
   // --- Desktop, Audio, Prayer Method & Custom Location Settings ---
+
+  /// Before 4.0 the only choice was the short chime (true) or the device's
+  /// notification sound (false). It now only sets the default sound of users
+  /// who never chose one (see [adhanSoundId]).
   bool get athanSoundEnabled => _prefs?.getBool('athan_sound_enabled') ?? true;
   Future<void> setAthanSoundEnabled(bool value) async {
     await _prefs?.setBool('athan_sound_enabled', value);
+  }
+
+  // --- Adhan sounds and per-prayer alerts ---
+
+  /// The five prayers with an alert, by their English names.
+  static const List<String> alertPrayers = [
+    'Fajr',
+    'Dhuhr',
+    'Asr',
+    'Maghrib',
+    'Isha',
+  ];
+
+  String _soundIdOr(String key, String fallback) {
+    final v = _prefs?.getString(key);
+    return v != null && AdhanSounds.isKnownId(v) ? v : fallback;
+  }
+
+  /// The sound of the Dhuhr, Asr, Maghrib and Isha alerts. Users who had
+  /// turned the chime off before 4.0 keep the device sound.
+  String get adhanSoundId => _soundIdOr(
+        'adhan_sound_id',
+        athanSoundEnabled ? AdhanSounds.defaultRegularId : AdhanSounds.deviceId,
+      );
+  Future<void> setAdhanSoundId(String id) async {
+    if (!AdhanSounds.isKnownId(id)) return;
+    await _prefs?.setString('adhan_sound_id', id);
+  }
+
+  /// The sound of the Fajr alert.
+  String get fajrAdhanSoundId => _soundIdOr(
+        'fajr_adhan_sound_id',
+        athanSoundEnabled ? AdhanSounds.defaultFajrId : AdhanSounds.deviceId,
+      );
+  Future<void> setFajrAdhanSoundId(String id) async {
+    if (!AdhanSounds.isKnownId(id)) return;
+    await _prefs?.setString('fajr_adhan_sound_id', id);
+  }
+
+  /// The user's own adhan file (copied into the app's storage), if any.
+  String? get adhanCustomFilePath {
+    final v = _prefs?.getString('adhan_custom_file_path');
+    return v == null || v.isEmpty ? null : v;
+  }
+
+  /// The picked file's original name, to show in the settings.
+  String? get adhanCustomFileName => _prefs?.getString('adhan_custom_file_name');
+
+  Future<void> setAdhanCustomFile({String? path, String? name}) async {
+    if (path == null || path.isEmpty) {
+      await _prefs?.remove('adhan_custom_file_path');
+      await _prefs?.remove('adhan_custom_file_name');
+      return;
+    }
+    await _prefs?.setString('adhan_custom_file_path', path);
+    await _prefs?.setString('adhan_custom_file_name', name ?? '');
+  }
+
+  /// How [prayer]'s alert behaves (adhan by default).
+  PrayerAlertMode prayerAlertMode(String prayer) =>
+      PrayerAlertMode.parse(_prefs?.getString('prayer_alert_mode_$prayer'));
+  Future<void> setPrayerAlertMode(String prayer, PrayerAlertMode mode) async {
+    if (!alertPrayers.contains(prayer)) return;
+    await _prefs?.setString('prayer_alert_mode_$prayer', mode.name);
+  }
+
+  /// What [prayer]'s alert does with the current settings; null when it is
+  /// off.
+  PrayerAlertSpec? prayerAlertSpec(String prayer) {
+    final fajr = prayer == 'Fajr';
+    return AdhanSounds.resolve(
+      mode: prayerAlertMode(prayer),
+      soundId: fajr ? fajrAdhanSoundId : adhanSoundId,
+      fajr: fajr,
+      customFile: adhanCustomFilePath,
+    );
+  }
+
+  static const List<int> prePrayerReminderOptions = [0, 5, 10, 15, 20, 30];
+
+  /// Minutes before each adhan for a reminder; 0 is off (the default).
+  int get prePrayerReminderMinutes {
+    final v = _prefs?.getInt('pre_prayer_reminder_minutes') ?? 0;
+    return prePrayerReminderOptions.contains(v) ? v : 0;
+  }
+
+  Future<void> setPrePrayerReminderMinutes(int minutes) async {
+    if (!prePrayerReminderOptions.contains(minutes)) return;
+    await _prefs?.setInt('pre_prayer_reminder_minutes', minutes);
   }
 
   bool get minimizeToTrayOnClose =>
@@ -911,6 +1005,12 @@ class StorageService {
         'systemNotificationsEnabled': systemNotificationsEnabled,
         'prayerNotificationsEnabled': prayerNotificationsEnabled,
         'athanSoundEnabled': athanSoundEnabled,
+        'adhanSoundId': adhanSoundId,
+        'fajrAdhanSoundId': fajrAdhanSoundId,
+        'prayerAlertModes': {
+          for (final p in alertPrayers) p: prayerAlertMode(p).name,
+        },
+        'prePrayerReminderMinutes': prePrayerReminderMinutes,
         'minimizeToTrayOnClose': minimizeToTrayOnClose,
         'doublePageDesktopMushaf': doublePageDesktopMushaf,
         'tajweedColorsEnabled': tajweedColorsEnabled,
@@ -1084,6 +1184,28 @@ class StorageService {
         }
         if (settings['athanSoundEnabled'] is bool) {
           await setAthanSoundEnabled(settings['athanSoundEnabled'] as bool);
+        }
+        // The user's own file stays on the device it was picked on; a backup
+        // that chose it falls back to the default recording elsewhere.
+        if (settings['adhanSoundId'] is String) {
+          await setAdhanSoundId(settings['adhanSoundId'] as String);
+        }
+        if (settings['fajrAdhanSoundId'] is String) {
+          await setFajrAdhanSoundId(settings['fajrAdhanSoundId'] as String);
+        }
+        final modes = settings['prayerAlertModes'];
+        if (modes is Map<String, dynamic>) {
+          for (final p in alertPrayers) {
+            final m = modes[p];
+            if (m is String && PrayerAlertMode.values.any((v) => v.name == m)) {
+              await setPrayerAlertMode(p, PrayerAlertMode.parse(m));
+            }
+          }
+        }
+        if (settings['prePrayerReminderMinutes'] is num) {
+          await setPrePrayerReminderMinutes(
+            (settings['prePrayerReminderMinutes'] as num).toInt(),
+          );
         }
         if (settings['minimizeToTrayOnClose'] is bool) {
           await setMinimizeToTrayOnClose(

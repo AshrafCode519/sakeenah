@@ -1,0 +1,33 @@
+Adhan recordings bundled with Sakeenah
+======================================
+
+These recordings are not covered by the app's MIT licence. Each is used
+under the licence named below.
+
+Changes made by Sakeenah to every file: trimmed to the call, mixed to one
+channel, high-pass filtered at 70 Hz, brought to about -16 LUFS with a peak
+limiter, and encoded as MP3 at 64 kbit/s. The *_ios.caf files are the first
+21 to 30 seconds of the same recordings with a fade-out, because iOS plays
+notification sounds of at most 30 seconds.
+
+All three come from Freesound's high-quality MP3 previews of the uploads,
+retrieved on 6 December 2026.
+
+lebanon.mp3, lebanon_ios.caf
+  "Mosque Call for Prayer" by The_Sound_Side
+  https://freesound.org/s/262229/
+  Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+  Recorded in the Sabra camp area of Beirut, Lebanon.
+
+hamtramck.mp3, hamtramck_ios.caf
+  "Islamic Call to Prayer (Dhuhr Adhan Audiophile Field Recording from
+  Hamtramck, MI 96 kHz 24 Bit Stereo)" by RJStefanski
+  https://freesound.org/s/255231/
+  Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/
+
+mardin_fajr.mp3, mardin_fajr_ios.caf
+  "mardin_ezan_emrahddd.wav" by emrahddd
+  https://freesound.org/s/168652/
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  The morning (Fajr) ezan of Mardin, Turkey; the uploader's filtered and
+  trimmed copy of https://freesound.org/s/89738/.

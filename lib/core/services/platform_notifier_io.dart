@@ -20,14 +20,20 @@ class PlatformNotifier {
   /// iOS keeps at most 64 pending notifications per app; one slot stays free.
   static const int iosPendingLimit = 63;
 
+  /// Android refuses more than 500 alarms per app; some room is left for
+  /// the system and other parts of the app.
+  static const int androidPendingLimit = 450;
+
   /// Replaces every OS-scheduled reminder with [alarms]. Returns how many were
   /// scheduled.
   static Future<int> replaceScheduledNotifications(
     List<ScheduledAlarm> alarms,
   ) async {
     if (!supportsScheduledNotifications) return 0;
-    final toSend =
-        Platform.isIOS ? capPendingAlarms(alarms, iosPendingLimit) : alarms;
+    final toSend = capPendingAlarms(
+      alarms,
+      Platform.isIOS ? iosPendingLimit : androidPendingLimit,
+    );
     try {
       final count = await _channel.invokeMethod<int>(
         'replaceScheduledNotifications',

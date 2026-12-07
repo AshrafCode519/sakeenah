@@ -50,6 +50,32 @@ class MainActivity : FlutterActivity() {
     private var pendingOpenResult: MethodChannel.Result? = null
     private val locationHelper by lazy { DeviceLocationHelper(applicationContext, ioExecutor) }
 
+    // The user's own adhan: picked with the system dialog and copied into
+    // filesDir/adhan, so it keeps playing if the original is moved.
+    private val openAudioRequestCode = 2003
+    private val maxAdhanFileBytes = 25L * 1024 * 1024
+    private var pendingAudioResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        stopAdhanIfAsked(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        stopAdhanIfAsked(intent)
+    }
+
+    /** Tapping the notification of a playing adhan opens the app and stops it. */
+    private fun stopAdhanIfAsked(intent: Intent?) {
+        if (intent != null &&
+            intent.getBooleanExtra(AdhanPlaybackService.EXTRA_STOP_ADHAN, false)
+        ) {
+            AdhanPlaybackService.stop()
+            intent.removeExtra(AdhanPlaybackService.EXTRA_STOP_ADHAN)
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AlarmScheduler.ensureChannels(this)
@@ -263,6 +289,11 @@ class MainActivity : FlutterActivity() {
                                 )
                         )
                     }
+                    "pickAdhanFile" -> startPickAudio(result)
+                    "stopAdhan" -> {
+                        AdhanPlaybackService.stop()
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -323,9 +354,90 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun startPickAudio(result: MethodChannel.Result) {
+        pendingAudioResult?.success(null)
+        pendingAudioResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+        }
+        try {
+            startActivityForResult(intent, openAudioRequestCode)
+        } catch (_: Exception) {
+            pendingAudioResult = null
+            result.error("NO_PICKER", "No document picker available", null)
+        }
+    }
+
+    /**
+     * Copies the picked audio into filesDir/adhan as custom_<time>.<ext>,
+     * replacing an earlier pick. Returns the error code on failure.
+     */
+    private fun copyAdhanFile(uri: Uri): Pair<Map<String, String>?, String?> {
+        val name = displayNameOf(uri) ?: "adhan"
+        var ext = name.substringAfterLast('.', "").lowercase()
+        if (ext.isEmpty() || ext.length > 5 || !ext.all { it.isLetterOrDigit() }) {
+            ext = android.webkit.MimeTypeMap.getSingleton()
+                .getExtensionFromMimeType(contentResolver.getType(uri)) ?: "mp3"
+        }
+        val dir = File(filesDir, "adhan").apply { mkdirs() }
+        val part = File(dir, "picking.part")
+        try {
+            val input = contentResolver.openInputStream(uri) ?: return null to "READ_FAILED"
+            var total = 0L
+            input.use { inp ->
+                FileOutputStream(part).use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = inp.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        if (total > maxAdhanFileBytes) {
+                            break
+                        }
+                        out.write(buffer, 0, n)
+                    }
+                }
+            }
+            if (total > maxAdhanFileBytes) {
+                part.delete()
+                return null to "TOO_LARGE"
+            }
+            dir.listFiles()?.filter { it.name.startsWith("custom_") }?.forEach { it.delete() }
+            val target = File(dir, "custom_${System.currentTimeMillis()}.$ext")
+            if (!part.renameTo(target)) {
+                part.delete()
+                return null to "READ_FAILED"
+            }
+            return mapOf("path" to target.absolutePath, "name" to name) to null
+        } catch (_: Exception) {
+            part.delete()
+            return null to "READ_FAILED"
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            openAudioRequestCode -> {
+                val result = pendingAudioResult ?: return
+                pendingAudioResult = null
+                val uri = data?.data
+                if (resultCode != Activity.RESULT_OK || uri == null) {
+                    result.success(null)
+                    return
+                }
+                ioExecutor.execute {
+                    val (picked, error) = copyAdhanFile(uri)
+                    runOnUiThread {
+                        if (picked != null) {
+                            result.success(picked)
+                        } else {
+                            result.error(error ?: "READ_FAILED", "Could not use the file", null)
+                        }
+                    }
+                }
+            }
             createDocumentRequestCode -> {
                 val result = pendingSaveResult ?: return
                 val bytes = pendingSaveBytes

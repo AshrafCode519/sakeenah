@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import org.json.JSONArray
@@ -22,12 +23,28 @@ object AlarmScheduler {
 
     const val GENERAL_CHANNEL_ID = "sakeenah_system_notifications"
     const val PRAYER_CHANNEL_ID = "sakeenah_prayer_alarms_v2"
+    const val VIBRATE_CHANNEL_ID = "sakeenah_prayer_vibrate"
+    const val SILENT_CHANNEL_ID = "sakeenah_prayer_silent"
+
+    /** The notification of an adhan being played; the service makes the sound. */
+    const val ADHAN_CHANNEL_ID = "sakeenah_adhan_playing"
 
     const val KIND_PRAYER = "prayer"
     const val KIND_QIYAM = "qiyam"
     const val KIND_FASTING = "fasting"
     const val KIND_REFRESH = "refresh"
     const val KIND_SUHOOR = "suhoor"
+    const val KIND_PRE_PRAYER = "pre_prayer"
+
+    // How a prayer alert sounds (ScheduledAlarm.alert* on the Dart side).
+    const val ALERT_ADHAN = "adhan"
+    const val ALERT_CHIME = "chime"
+    const val ALERT_DEFAULT = "default"
+    const val ALERT_VIBRATE = "vibrate"
+    const val ALERT_SILENT = "silent"
+
+    /** The reminder before a prayer uses the prayer's notification id + 20. */
+    const val PRE_PRAYER_NOTIFY_OFFSET = 20
 
     /** Fixed ids used by app versions before 3.2; cancelled on every replace. */
     private val LEGACY_IDS = 400..408
@@ -38,7 +55,10 @@ object AlarmScheduler {
         val title: String,
         val body: String,
         val triggerAtMs: Long,
-        val kind: String
+        val kind: String,
+        val alert: String? = null,
+        val soundAsset: String? = null,
+        val soundFile: String? = null
     ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("id", id)
@@ -47,9 +67,15 @@ object AlarmScheduler {
             put("body", body)
             put("triggerAtMs", triggerAtMs)
             put("kind", kind)
+            alert?.let { put("alert", it) }
+            soundAsset?.let { put("soundAsset", it) }
+            soundFile?.let { put("soundFile", it) }
         }
 
         companion object {
+            private fun JSONObject.optText(key: String): String? =
+                if (has(key) && !isNull(key)) optString(key).ifEmpty { null } else null
+
             fun fromJson(obj: JSONObject): StoredAlarm {
                 val id = obj.optInt("id", 400)
                 return StoredAlarm(
@@ -58,7 +84,10 @@ object AlarmScheduler {
                     title = obj.optString("title", "سَكِينة"),
                     body = obj.optString("body", ""),
                     triggerAtMs = obj.optLong("triggerAtMs", 0L),
-                    kind = obj.optString("kind", "").ifEmpty { inferKind(id) }
+                    kind = obj.optString("kind", "").ifEmpty { inferKind(id) },
+                    alert = obj.optText("alert"),
+                    soundAsset = obj.optText("soundAsset"),
+                    soundFile = obj.optText("soundFile")
                 )
             }
 
@@ -71,7 +100,10 @@ object AlarmScheduler {
                     title = map["title"] as? String ?: "سَكِينة",
                     body = map["body"] as? String ?: "",
                     triggerAtMs = triggerAtMs,
-                    kind = (map["kind"] as? String).orEmpty().ifEmpty { inferKind(id) }
+                    kind = (map["kind"] as? String).orEmpty().ifEmpty { inferKind(id) },
+                    alert = (map["alert"] as? String)?.ifEmpty { null },
+                    soundAsset = (map["soundAsset"] as? String)?.ifEmpty { null },
+                    soundFile = (map["soundFile"] as? String)?.ifEmpty { null }
                 )
             }
         }
@@ -120,6 +152,63 @@ object AlarmScheduler {
             }
             manager.createNotificationChannel(prayerChannel)
         }
+
+        if (manager.getNotificationChannel(ADHAN_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    ADHAN_CHANNEL_ID,
+                    "الأذان الكامل",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "إشعار الأذان أثناء رفعه، مع زر الإيقاف"
+                    // The adhan itself is played by AdhanPlaybackService.
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+            )
+        }
+
+        if (manager.getNotificationChannel(VIBRATE_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    VIBRATE_CHANNEL_ID,
+                    "تنبيهات الصلاة بالاهتزاز",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "دخول وقت الصلاة بالاهتزاز دون صوت"
+                    setSound(null, null)
+                    enableVibration(true)
+                }
+            )
+        }
+
+        if (manager.getNotificationChannel(SILENT_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    SILENT_CHANNEL_ID,
+                    "تنبيهات الصلاة الصامتة",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "إشعار بدخول وقت الصلاة دون صوت ولا اهتزاز"
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+            )
+        }
+    }
+
+    /**
+     * The notification style for a full adhan that cannot be played right
+     * now: what the phone's ringer mode allows.
+     */
+    fun alertWhenAdhanCannotPlay(context: Context): String {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return ALERT_CHIME
+        return when (audio.ringerMode) {
+            AudioManager.RINGER_MODE_SILENT -> ALERT_SILENT
+            AudioManager.RINGER_MODE_VIBRATE -> ALERT_VIBRATE
+            else -> ALERT_CHIME
+        }
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -148,12 +237,20 @@ object AlarmScheduler {
         return alarmManager.canScheduleExactAlarms()
     }
 
+    /**
+     * Shows a notification now. [alert] (a prayer alert's style) picks the
+     * channel; a full adhan only reaches here when it could not be played,
+     * so it gets the chime. Without [alert] (other reminders, and alarms
+     * planned by versions before 4.0) prayer alarms keep the old choice
+     * between the chime and the general channel.
+     */
     fun showNotification(
         context: Context,
         title: String,
         body: String,
         id: Int,
-        isPrayerAlarm: Boolean = false
+        isPrayerAlarm: Boolean = false,
+        alert: String? = null
     ): Boolean {
         if (!hasNotificationPermission(context)) return false
         val manager =
@@ -162,13 +259,18 @@ object AlarmScheduler {
 
         ensureChannels(context)
 
-        val flutterPrefs =
-            context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val athanSoundEnabled = flutterPrefs.getBoolean("flutter.athan_sound_enabled", true)
-        val channelId = if (isPrayerAlarm && athanSoundEnabled) {
-            PRAYER_CHANNEL_ID
-        } else {
-            GENERAL_CHANNEL_ID
+        val channelId = when (alert) {
+            ALERT_ADHAN, ALERT_CHIME -> PRAYER_CHANNEL_ID
+            ALERT_DEFAULT -> GENERAL_CHANNEL_ID
+            ALERT_VIBRATE -> VIBRATE_CHANNEL_ID
+            ALERT_SILENT -> SILENT_CHANNEL_ID
+            else -> {
+                val flutterPrefs =
+                    context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                val athanSoundEnabled =
+                    flutterPrefs.getBoolean("flutter.athan_sound_enabled", true)
+                if (isPrayerAlarm && athanSoundEnabled) PRAYER_CHANNEL_ID else GENERAL_CHANNEL_ID
+            }
         }
 
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
@@ -305,6 +407,9 @@ object AlarmScheduler {
             putExtra("title", alarm.title)
             putExtra("body", alarm.body)
             putExtra("kind", alarm.kind)
+            alarm.alert?.let { putExtra("alert", it) }
+            alarm.soundAsset?.let { putExtra("soundAsset", it) }
+            alarm.soundFile?.let { putExtra("soundFile", it) }
         }
     }
 

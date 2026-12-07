@@ -134,6 +134,7 @@ enum SakeenahNotifications {
       let group = DispatchGroup()
       let lock = NSLock()
       var scheduled = 0
+      var installed: [String: String?] = [:]
 
       for alarm in alarms.prefix(maxPending - 1) {
         guard let id = (alarm["id"] as? NSNumber)?.intValue,
@@ -145,7 +146,7 @@ enum SakeenahNotifications {
         let content = UNMutableNotificationContent()
         content.title = alarm["title"] as? String ?? "سَكِينة"
         content.body = alarm["body"] as? String ?? ""
-        content.sound = .default
+        content.sound = sound(for: alarm, installed: &installed)
 
         let components = calendar.dateComponents(
           [.year, .month, .day, .hour, .minute, .second], from: fireDate)
@@ -165,6 +166,59 @@ enum SakeenahNotifications {
       }
 
       group.notify(queue: .main) { result(scheduled) }
+    }
+  }
+
+  /// The sound of a scheduled alarm. Prayer alerts name theirs in "alert":
+  /// the adhan clip or the chime (at most 30 seconds, which is all iOS
+  /// plays), the device sound ("default"), or none ("vibrate", "silent").
+  /// Other reminders use the default sound.
+  private static func sound(
+    for alarm: [String: Any],
+    installed: inout [String: String?]
+  ) -> UNNotificationSound? {
+    switch (alarm["alert"] as? String) ?? "" {
+    case "vibrate", "silent":
+      return nil
+    case "adhan", "chime":
+      guard let asset = alarm["iosSoundAsset"] as? String else { return .default }
+      if installed[asset] == nil {
+        installed[asset] = installSound(asset)
+      }
+      if let name = installed[asset] ?? nil {
+        return UNNotificationSound(named: UNNotificationSoundName(rawValue: name))
+      }
+      return .default
+    default:
+      return .default
+    }
+  }
+
+  /// Copies a Flutter asset into Library/Sounds, where iOS looks for
+  /// notification sounds, and returns its file name there.
+  private static func installSound(_ asset: String) -> String? {
+    let key = FlutterDartProject.lookupKey(forAsset: asset)
+    guard let source = Bundle.main.path(forResource: key, ofType: nil) else { return nil }
+    let fm = FileManager.default
+    guard let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first else {
+      return nil
+    }
+    let soundsDir = library.appendingPathComponent("Sounds", isDirectory: true)
+    let name = "sakeenah_" + (asset as NSString).lastPathComponent
+    let target = soundsDir.appendingPathComponent(name)
+    do {
+      try fm.createDirectory(at: soundsDir, withIntermediateDirectories: true)
+      let sourceSize = (try fm.attributesOfItem(atPath: source)[.size] as? NSNumber)?.intValue
+      let targetSize = (try? fm.attributesOfItem(atPath: target.path))?[.size] as? NSNumber
+      if targetSize?.intValue != sourceSize {
+        if fm.fileExists(atPath: target.path) {
+          try fm.removeItem(at: target)
+        }
+        try fm.copyItem(atPath: source, toPath: target.path)
+      }
+      return name
+    } catch {
+      return nil
     }
   }
 }

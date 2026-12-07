@@ -23,6 +23,7 @@ import '../prayers/widgets/country_city_picker_dialog.dart';
 import '../ramadan/imsakiya_screen.dart';
 import '../widgets/alert_health_banner.dart';
 import '../widgets/update_dialog.dart';
+import 'adhan_settings_screen.dart';
 import 'audio_downloads_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -42,7 +43,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _athkarNotificationInterval = 60;
   bool _systemNotificationsEnabled = true;
   bool _prayerNotificationsEnabled = true;
-  bool _athanSoundEnabled = true;
   bool _qiyamReminderEnabled = false;
   bool _fastingReminderEnabled = false;
   bool _ramadanMode = true;
@@ -100,7 +100,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _athkarNotificationInterval = storage.athkarNotificationIntervalMinutes;
       _systemNotificationsEnabled = storage.systemNotificationsEnabled;
       _prayerNotificationsEnabled = storage.prayerNotificationsEnabled;
-      _athanSoundEnabled = storage.athanSoundEnabled;
       _qiyamReminderEnabled = storage.qiyamReminderEnabled;
       _fastingReminderEnabled = storage.fastingReminderEnabled;
       _ramadanMode = storage.ramadanModeEnabled;
@@ -695,17 +694,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       },
                     ),
                     const Divider(height: 1),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.volume_up_rounded, color: AppColors.primary),
-                      title: Text('تشغيل نغمة التنبيه عند الأذان', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('صوت تنبيه هادئ مدمج يعمل بدون إنترنت', style: AppTypography.cairo(fontSize: 12)),
-                      value: _athanSoundEnabled,
-                      activeThumbColor: AppColors.primary,
-                      onChanged: (val) async {
-                        setState(() => _athanSoundEnabled = val);
-                        final storage = await StorageService.getInstance();
-                        await storage.setAthanSoundEnabled(val);
-                      },
+                    ListTile(
+                      key: const ValueKey('open_adhan_settings'),
+                      leading: const Icon(Icons.volume_up_rounded, color: AppColors.primary),
+                      title: Text('صوت الأذان والتنبيهات', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                        'المؤذن، وأذان أو اهتزاز أو صمت لكل صلاة، وتذكير قبل الأذان',
+                        style: AppTypography.cairo(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.chevron_left_rounded),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const AdhanSettingsScreen()),
+                      ),
                     ),
                     const Divider(height: 1),
                     SwitchListTile(
@@ -856,12 +857,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ListTile(
                       leading: const Icon(Icons.send_rounded, color: AppColors.goldDark),
                       title: Text('اختبار إشعار وصوت الأذان الآن', style: AppTypography.cairo(fontWeight: FontWeight.w600)),
-                      subtitle: Text('لاختبار ظهور إشعار سَكِينة وسماع النغمة المدمجة', style: AppTypography.cairo(fontSize: 12)),
+                      subtitle: Text('لاختبار ظهور إشعار سَكِينة وسماع صوت الأذان المختار', style: AppTypography.cairo(fontSize: 12)),
                       trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
                       onTap: () async {
                         final sent = await SystemNotificationService.instance.sendTestNotification();
-                        if (_athanSoundEnabled) {
-                          await QuranAudioService().playPrayerAlertSound();
+                        final storage = await StorageService.getInstance();
+                        // The Dhuhr alert, as it would sound (a full adhan
+                        // shows its stop button at the top of the screen).
+                        final spec = storage.prayerAlertSpec('Dhuhr');
+                        if (spec != null) {
+                          await SystemNotificationService.playAlertSound(
+                            spec,
+                            title: 'اختبار صوت الأذان',
+                          );
                         }
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(

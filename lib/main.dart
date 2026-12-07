@@ -78,15 +78,52 @@ class _SakeenahAppState extends State<SakeenahApp> {
     super.initState();
     _isDark = widget.initialIsDark;
     QuranAudioService().playbackError.addListener(_onPlaybackError);
+    QuranAudioService().adhanTitle.addListener(_onAdhanChanged);
     AudioDownloadManager.instance.lastResult.addListener(_onDownloadFinished);
   }
 
   @override
   void dispose() {
     QuranAudioService().playbackError.removeListener(_onPlaybackError);
+    QuranAudioService().adhanTitle.removeListener(_onAdhanChanged);
     AudioDownloadManager.instance.lastResult
         .removeListener(_onDownloadFinished);
     super.dispose();
+  }
+
+  /// An adhan called by the app itself (desktop, or when the OS cannot show
+  /// the alert) can be stopped from whichever screen is open.
+  void _onAdhanChanged() {
+    final messenger = _messengerKey.currentState;
+    if (messenger == null) return;
+    final title = QuranAudioService().adhanTitle.value;
+    messenger.clearMaterialBanners();
+    if (title == null) return;
+    messenger.showMaterialBanner(
+      MaterialBanner(
+        key: const ValueKey('adhan_playing_banner'),
+        backgroundColor: AppColors.primary,
+        leading: const Icon(Icons.mosque_rounded, color: AppColors.goldLight),
+        content: Text(
+          'يُرفع الآن: $title',
+          textDirection: TextDirection.rtl,
+          style: AppTypography.cairo(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => QuranAudioService().stopAdhan(),
+            icon: const Icon(Icons.stop_circle_rounded, color: AppColors.goldLight),
+            label: Text(
+              'إيقاف الأذان',
+              style: AppTypography.cairo(color: AppColors.goldLight),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Downloads keep running after their screen closes, so their outcome is

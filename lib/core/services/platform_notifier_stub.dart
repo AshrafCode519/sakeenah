@@ -7,6 +7,7 @@ class PlatformNotifier {
   static bool get hasOsAlertStatus => false;
   static bool get supportsScheduledNotifications => false;
   static const int iosPendingLimit = 63;
+  static const int androidPendingLimit = 450;
   static bool get supportsCloseToBackground => false;
 
   static Future<bool> requestPermission() async => false;

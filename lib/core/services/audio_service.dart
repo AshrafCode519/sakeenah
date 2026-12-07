@@ -751,11 +751,98 @@ class QuranAudioService {
     } catch (_) {}
   }
 
+  // --- Full adhan (desktop alerts, alerts shown by the app, and previews) ---
+
+  AudioPlayer? _adhanPlayer;
+  bool _pausedForAdhan = false;
+
+  /// The title of an adhan being called (not a preview), or null. The app
+  /// shows it with a stop button on every screen.
+  final ValueNotifier<String?> adhanTitle = ValueNotifier<String?>(null);
+
+  /// The asset key or file path being played (adhan or preview), so a list
+  /// can mark its row.
+  final ValueNotifier<String?> adhanSource = ValueNotifier<String?>(null);
+
+  AudioPlayer _ensureAdhanPlayer() {
+    final existing = _adhanPlayer;
+    if (existing != null) return existing;
+    final p = AudioPlayer();
+    p.onPlayerComplete.listen((_) => _adhanEnded());
+    p.eventStream.listen(
+      (_) {},
+      onError: (Object e, [StackTrace? _]) {
+        debugPrint('Adhan player error: $e');
+        _adhanEnded();
+      },
+    );
+    _adhanPlayer = p;
+    return p;
+  }
+
+  /// Plays a whole adhan from a Flutter asset key ([asset], such as
+  /// 'assets/audio/adhan/lebanon.mp3') or from [file]. Recitation pauses
+  /// while it plays and resumes after. A [preview] (from the settings) is
+  /// not announced app-wide. Returns false if it could not start.
+  Future<bool> playAdhan({
+    String? asset,
+    String? file,
+    required String title,
+    bool preview = false,
+  }) async {
+    final source = file ?? asset;
+    if (source == null || kIsWeb) return false;
+    try {
+      final p = _ensureAdhanPlayer();
+      await p.stop();
+      if (!_pausedForAdhan && isPlaying.value && !isPaused.value) {
+        _pausedForAdhan = true;
+        await pause();
+      }
+      adhanTitle.value = preview ? null : title;
+      adhanSource.value = source;
+      if (file != null) {
+        await p.play(DeviceFileSource(file));
+      } else {
+        // AssetSource paths are relative to the assets/ folder.
+        await p.play(AssetSource(asset!.replaceFirst('assets/', '')));
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Adhan playback error: $e');
+      await _adhanEnded();
+      return false;
+    }
+  }
+
+  Future<void> stopAdhan() async {
+    try {
+      await _adhanPlayer?.stop();
+    } catch (_) {}
+    await _adhanEnded();
+  }
+
+  Future<void> _adhanEnded() async {
+    adhanTitle.value = null;
+    adhanSource.value = null;
+    if (_pausedForAdhan) {
+      _pausedForAdhan = false;
+      // Only if the user has not stopped or restarted it meanwhile.
+      if (isPaused.value) {
+        try {
+          await resume();
+        } catch (_) {}
+      }
+    }
+  }
+
   void dispose() {
     _playSeq++;
     _player?.dispose();
     _alertPlayer?.dispose();
+    _adhanPlayer?.dispose();
     _player = null;
     _alertPlayer = null;
+    _adhanPlayer = null;
   }
 }

@@ -8,6 +8,24 @@ class ScheduledAlarm {
   /// The suhoor reminder before Fajr on Ramadan days.
   static const String kindSuhoor = 'suhoor';
 
+  /// A reminder some minutes before a prayer's adhan.
+  static const String kindPrePrayer = 'pre_prayer';
+
+  // How a prayer alert sounds ([alert]). Without one (other reminders, and
+  // plans made by older versions) the platform's usual sound is used.
+
+  /// The full adhan from [soundAsset] or [soundFile] (on iOS the clip in
+  /// [iosSoundAsset]).
+  static const String alertAdhan = 'adhan';
+
+  /// The short bundled chime.
+  static const String alertChime = 'chime';
+
+  /// The device's notification sound.
+  static const String alertDefault = 'default';
+  static const String alertVibrate = 'vibrate';
+  static const String alertSilent = 'silent';
+
   /// Unique alarm id (also the PendingIntent request code on Android).
   final int id;
 
@@ -19,6 +37,18 @@ class ScheduledAlarm {
   final DateTime triggerAt;
   final String kind;
 
+  /// One of the `alert*` values, for prayer alerts.
+  final String? alert;
+
+  /// The adhan to play: a Flutter asset key ...
+  final String? soundAsset;
+
+  /// ... or the user's own sound file.
+  final String? soundFile;
+
+  /// The notification sound on iOS (a Flutter asset key, at most 30 s).
+  final String? iosSoundAsset;
+
   const ScheduledAlarm({
     required this.id,
     required this.notifyId,
@@ -26,6 +56,10 @@ class ScheduledAlarm {
     required this.body,
     required this.triggerAt,
     required this.kind,
+    this.alert,
+    this.soundAsset,
+    this.soundFile,
+    this.iosSoundAsset,
   });
 
   Map<String, Object> toMap() => {
@@ -35,6 +69,10 @@ class ScheduledAlarm {
         'body': body,
         'triggerAtMs': triggerAt.millisecondsSinceEpoch,
         'kind': kind,
+        'alert': ?alert,
+        'soundAsset': ?soundAsset,
+        'soundFile': ?soundFile,
+        'iosSoundAsset': ?iosSoundAsset,
       };
 }
 
@@ -53,7 +91,7 @@ List<ScheduledAlarm> capPendingAlarms(List<ScheduledAlarm> alarms, int cap) {
   if (kept.isEmpty) return kept;
   final anchorIndex = kept.length > 7 ? kept.length - 7 : 0;
   kept.add(ScheduledAlarm(
-    // Plan ids are 2000 + (day + 1) * 10 + slot (at most ~2318).
+    // Plan ids are 2000 + (day + 1) * 20 + slot (at most ~2635).
     id: 2999,
     notifyId: 409,
     title: 'سَكِينة • جدِّد تنبيهات الأذان',

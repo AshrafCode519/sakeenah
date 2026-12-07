@@ -4,6 +4,7 @@ import '../../data/athkar_data.dart';
 import '../../data/locations_data.dart';
 import '../../models/location_model.dart';
 import '../utils/arabic_numbers.dart';
+import 'adhan_sounds.dart';
 import 'audio_service.dart';
 import 'notification_models.dart';
 import 'platform_notifier.dart';
@@ -42,6 +43,19 @@ class SystemNotificationService {
   static String suhoorReminderBody(int minutesBeforeFajr) =>
       'باقٍ ${ArabicUtils.toArabicDigits(minutesBeforeFajr)} دقيقة على أذان '
       'الفجر • تسحّروا فإن في السحور بركة';
+
+  /// "٥ دقائق", "١٥ دقيقة": the counted noun follows Arabic number agreement.
+  static String minutesLabel(int minutes) {
+    final n = ArabicUtils.toArabicDigits(minutes);
+    if (minutes == 1) return 'دقيقة واحدة';
+    if (minutes == 2) return 'دقيقتان';
+    if (minutes >= 3 && minutes <= 10) return '$n دقائق';
+    return '$n دقيقة';
+  }
+
+  /// The reminder [minutes] before [prayerArabic]'s adhan.
+  static String prePrayerTitle(String prayerArabic, int minutes) =>
+      'أذان $prayerArabic بعد ${minutesLabel(minutes)}';
 
   /// Attaches a lifecycle owner (e.g. HomeScreen) and starts the periodic scheduler.
   void attach() {
@@ -220,6 +234,8 @@ class SystemNotificationService {
             : null,
         suhoorReminderMinutes:
             suhoorOn ? storage.ramadanSuhoorReminderMinutes : 0,
+        alertFor: storage.prayerAlertSpec,
+        prePrayerMinutes: storage.prePrayerReminderMinutes,
       );
       await PlatformNotifier.replaceScheduledNotifications(alarms);
       await storage.saveScheduledAlarmIds(alarms.map((a) => a.id).toList());
@@ -232,13 +248,18 @@ class SystemNotificationService {
   /// Builds the OS reminder plan for [days] (consecutive city dates starting
   /// today). Only reminders after [now] are returned, sorted by time.
   ///
-  /// Ids are `2000 + (day + 1) * 10 + slot`: slots 0–5 follow the prayer list
+  /// Ids are `2000 + (day + 1) * 20 + slot`: slots 0–5 follow the prayer list
   /// (1 = sunrise, never scheduled), 6 = Qiyam, 7 = fasting, 8 = "open the
-  /// app", 9 = suhoor.
+  /// app", 9 = suhoor, 10–15 = the reminder before prayer 0–5.
   ///
   /// [isRamadanDay] marks fasting days (city dates): their Maghrib alert is
   /// worded for iftar, and when [suhoorReminderMinutes] is above 0 a suhoor
   /// reminder comes that many minutes before their Fajr.
+  ///
+  /// [alertFor] gives each prayer's alert (by English name); a prayer whose
+  /// alert is null is not scheduled. Without it every prayer is scheduled
+  /// with the platform's usual sound. When [prePrayerMinutes] is above 0,
+  /// each scheduled prayer also gets a reminder that many minutes earlier.
   @visibleForTesting
   static List<ScheduledAlarm> planAlarms({
     required LocationModel loc,
@@ -250,9 +271,11 @@ class SystemNotificationService {
     required bool includeFasting,
     bool Function(DateTime cityDate)? isRamadanDay,
     int suhoorReminderMinutes = 0,
+    PrayerAlertSpec? Function(String prayerEnglish)? alertFor,
+    int prePrayerMinutes = 0,
   }) {
     final alarms = <ScheduledAlarm>[];
-    int alarmId(int dayIndex, int slot) => 2000 + (dayIndex + 1) * 10 + slot;
+    int alarmId(int dayIndex, int slot) => 2000 + (dayIndex + 1) * 20 + slot;
     DateTime? timeOf(List<PrayerTimeItem> items, String name) {
       for (final p in items) {
         if (p.nameEnglish == name) return p.time;
@@ -267,6 +290,7 @@ class SystemNotificationService {
       required String body,
       required DateTime cityWallTime,
       required String kind,
+      PrayerAlertSpec? spec,
     }) {
       final trigger = PrayerTimesService.toDeviceLocalTime(loc, cityWallTime);
       if (!trigger.isAfter(now)) return;
@@ -277,6 +301,10 @@ class SystemNotificationService {
         body: body,
         triggerAt: trigger,
         kind: kind,
+        alert: spec?.alert,
+        soundAsset: spec?.soundAsset,
+        soundFile: spec?.soundFile,
+        iosSoundAsset: spec?.iosSoundAsset,
       ));
     }
 
@@ -287,6 +315,11 @@ class SystemNotificationService {
         for (int i = 0; i < items.length; i++) {
           final p = items[i];
           if (p.nameEnglish == 'Sunrise') continue;
+          PrayerAlertSpec? spec;
+          if (alertFor != null) {
+            spec = alertFor(p.nameEnglish);
+            if (spec == null) continue;
+          }
           final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
           final iftar = ramadan && p.nameEnglish == 'Maghrib';
           add(
@@ -300,7 +333,21 @@ class SystemNotificationService {
                 : '${loc.shortDisplayName} • $timeStr',
             cityWallTime: p.time,
             kind: ScheduledAlarm.kindPrayer,
+            spec: spec,
           );
+          if (prePrayerMinutes > 0) {
+            add(
+              id: alarmId(d, 10 + i),
+              // The prayer's own notification is 400 + i; Android clears
+              // this reminder (420 + i) when the adhan comes.
+              notifyId: 420 + i,
+              title: prePrayerTitle(p.nameArabic, prePrayerMinutes),
+              body: '${loc.shortDisplayName} • $timeStr',
+              cityWallTime:
+                  p.time.subtract(Duration(minutes: prePrayerMinutes)),
+              kind: ScheduledAlarm.kindPrePrayer,
+            );
+          }
         }
       }
       if (ramadan && suhoorReminderMinutes > 0) {
@@ -380,6 +427,29 @@ class SystemNotificationService {
 
     alarms.sort((a, b) => a.triggerAt.compareTo(b.triggerAt));
     return alarms;
+  }
+
+  /// Plays [spec]'s sound in the app (desktop, or when the OS cannot show the
+  /// alert): the full adhan, or the chime. The device-sound, vibrate and
+  /// silent alerts add nothing here.
+  static Future<void> playAlertSound(
+    PrayerAlertSpec spec, {
+    required String title,
+  }) async {
+    final audio = QuranAudioService();
+    switch (spec.alert) {
+      case ScheduledAlarm.alertAdhan:
+        final ok = await audio.playAdhan(
+          asset: spec.soundAsset,
+          file: spec.soundFile,
+          title: title,
+        );
+        if (!ok) await audio.playPrayerAlertSound();
+      case ScheduledAlarm.alertChime:
+        await audio.playPrayerAlertSound();
+      default:
+        break;
+    }
   }
 
   /// What the OS currently allows for adhan alerts on this device.
@@ -520,15 +590,34 @@ class SystemNotificationService {
             offsetDays: storage.hijriOffsetDays,
           );
       if (storage.prayerNotificationsEnabled) {
+        final preMinutes = storage.prePrayerReminderMinutes;
         for (int i = 0; i < prayers.length; i++) {
           final p = prayers[i];
           if (p.nameEnglish == 'Sunrise') continue;
+          final spec = storage.prayerAlertSpec(p.nameEnglish);
+          if (spec == null) continue;
+          final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
+          if (preMinutes > 0) {
+            final remindAt = p.time.subtract(Duration(minutes: preMinutes));
+            final diff = cityNow.difference(remindAt).inSeconds;
+            final key = 'Pre${p.nameEnglish}';
+            if (diff >= 0 &&
+                diff <= 120 &&
+                !storage.wasPrayerNotifiedToday(dateKey, key)) {
+              await storage.markPrayerNotifiedToday(dateKey, key);
+              await showNotification(
+                title: prePrayerTitle(p.nameArabic, preMinutes),
+                body: '${loc.shortDisplayName} • $timeStr',
+                id: 320 + i,
+                dispatcher: dispatcher,
+              );
+            }
+          }
           final diffSeconds = cityNow.difference(p.time).inSeconds;
           if (diffSeconds >= 0 &&
               diffSeconds <= 120 &&
               !storage.wasPrayerNotifiedToday(dateKey, p.nameEnglish)) {
             await storage.markPrayerNotifiedToday(dateKey, p.nameEnglish);
-            final timeStr = ArabicUtils.toArabicDigits(p.formattedTime);
             final iftar = ramadanToday && p.nameEnglish == 'Maghrib';
             await showNotification(
               title: iftar
@@ -540,8 +629,8 @@ class SystemNotificationService {
               id: 300 + i,
               dispatcher: dispatcher,
             );
-            if (storage.athanSoundEnabled && dispatcher == null) {
-              await QuranAudioService().playPrayerAlertSound();
+            if (dispatcher == null) {
+              await playAlertSound(spec, title: 'أذان ${p.nameArabic}');
             }
           }
         }

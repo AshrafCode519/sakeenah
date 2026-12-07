@@ -260,7 +260,8 @@ void main() {
           plan(suhoorMinutes: 45).where((a) => a.kind == ScheduledAlarm.kindSuhoor);
       expect(suhoor.length, 1);
       final a = suhoor.single;
-      expect(a.id, 2019);
+      // Day 0, slot 9: 2000 + (0 + 1) * 20 + 9.
+      expect(a.id, 2029);
       expect(a.notifyId, 410);
       expect(
         a.triggerAt,

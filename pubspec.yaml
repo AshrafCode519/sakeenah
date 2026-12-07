@@ -67,6 +67,8 @@ flutter:
     - assets/data/
     - assets/icons/
     - assets/audio/
+    # Adhan recordings under open licences: see assets/audio/adhan/CREDITS.txt.
+    - assets/audio/adhan/
   fonts:
     - family: Cairo
       fonts:
