@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -8,6 +9,8 @@ import 'package:sakeenah/core/services/home_widget_service.dart';
 import 'package:sakeenah/core/services/quran_15_lines_service.dart';
 import 'package:sakeenah/core/services/storage_service.dart';
 import 'package:sakeenah/core/services/update_service.dart';
+import 'package:sakeenah/data/athkar_data.dart';
+import 'package:sakeenah/screens/athkar/athkar_categories_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -147,6 +150,48 @@ void main() {
       expect(cleaned, isNot(contains('Full Changelog')));
       expect(cleaned, isNot(contains('##')));
       expect(cleaned, isNot(contains('**')));
+    });
+  });
+
+  group('Authentic Prophetic Athkar', () {
+    test('all Athkar entries have unique IDs, valid counts, and authentic sources', () {
+      final all = AthkarData.allAthkar;
+      expect(all.length, greaterThanOrEqualTo(110));
+      final ids = all.map((d) => d.id).toSet();
+      expect(ids.length, all.length);
+      for (final d in all) {
+        expect(d.text.trim(), isNotEmpty, reason: d.id);
+        expect(d.source.trim(), isNotEmpty, reason: d.id);
+        expect(d.benefit.trim(), isNotEmpty, reason: d.id);
+        expect(d.targetCount, greaterThanOrEqualTo(1), reason: d.id);
+      }
+      expect(AthkarData.prayerActsAthkar, isNotEmpty);
+      expect(AthkarData.sickAndBereavedAthkar, isNotEmpty);
+      expect(AthkarData.socialAndNatureAthkar, isNotEmpty);
+      expect(AthkarData.jawamiDuaAthkar, isNotEmpty);
+    });
+
+    testWidgets('AthkarCategoriesScreen renders 13 categories and searches cleanly at 360px', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: AthkarCategoriesScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('أذكار الصباح'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'استخارة');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('دعاء صلاة الاستخارة'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -6,8 +6,22 @@ import '../../data/athkar_data.dart';
 import '../../models/dhikr_model.dart';
 import 'athkar_reader_screen.dart';
 
-class AthkarCategoriesScreen extends StatelessWidget {
+class AthkarCategoriesScreen extends StatefulWidget {
   const AthkarCategoriesScreen({super.key});
+
+  @override
+  State<AthkarCategoriesScreen> createState() => _AthkarCategoriesScreenState();
+}
+
+class _AthkarCategoriesScreenState extends State<AthkarCategoriesScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,6 +109,46 @@ class AthkarCategoriesScreen extends StatelessWidget {
         ),
       },
       {
+        'title': 'أذكار الوضوء والأذان والصلاة',
+        'subtitle': 'الوضوء والأذان والاستفتاح والركوع والسجود والاستخارة والوتر',
+        'key': 'prayer_acts',
+        'list': AthkarData.prayerActsAthkar,
+        'icon': Icons.self_improvement_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFF059669), Color(0xFF065F46)],
+        ),
+      },
+      {
+        'title': 'أذكار المرض والرقية والمصيبة',
+        'subtitle': 'رقية الألم وعيادة المريض وعند المصيبة ورؤية المبتلى',
+        'key': 'sick_bereaved',
+        'list': AthkarData.sickAndBereavedAthkar,
+        'icon': Icons.healing_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFFE11D48), Color(0xFF9F1239)],
+        ),
+      },
+      {
+        'title': 'أذكار اللباس والعطاس والطبيعة',
+        'subtitle': 'لبس الثوب والعطاس والهلال والرعد والغضب والزواج',
+        'key': 'social_nature',
+        'list': AthkarData.socialAndNatureAthkar,
+        'icon': Icons.wb_twilight_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFF0891B2), Color(0xFF155E75)],
+        ),
+      },
+      {
+        'title': 'جوامع الدعاء النبوي',
+        'subtitle': 'أدعية النبي ﷺ الجامعة والاستغفار وقضاء الدين والصلاة الإبراهيمية',
+        'key': 'jawami_dua',
+        'list': AthkarData.jawamiDuaAthkar,
+        'icon': Icons.auto_awesome_rounded,
+        'gradient': const LinearGradient(
+          colors: [Color(0xFFD97706), Color(0xFF92400E)],
+        ),
+      },
+      {
         'title': 'أذكار متفرقة',
         'subtitle': 'الخلاء والوضوء والمطر والريح وكفارة المجلس',
         'key': 'misc',
@@ -106,6 +160,23 @@ class AthkarCategoriesScreen extends StatelessWidget {
       },
     ];
 
+    final normQuery = ArabicUtils.normalizeArabic(_query.trim());
+    final searchResults = normQuery.isEmpty
+        ? const <DhikrModel>[]
+        : AthkarData.allAthkar.where((d) {
+            final hay = ArabicUtils.normalizeArabic(
+              '${d.categoryArabic} ${d.text} ${d.benefit} ${d.source}',
+            );
+            return hay.contains(normQuery);
+          }).toList();
+
+    Map<String, dynamic>? categoryFor(String key) {
+      for (final c in categories) {
+        if (c['key'] == key) return c;
+      }
+      return null;
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text('أذكار المسلم', style: AppTypography.cairo(fontWeight: FontWeight.bold)),
@@ -115,11 +186,139 @@ class AthkarCategoriesScreen extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 880),
-            child: ListView.separated(
-              padding: const EdgeInsets.all(18),
-        itemCount: categories.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 16),
-        itemBuilder: (context, index) {
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
+                  child: TextField(
+                    controller: _searchController,
+                    textDirection: TextDirection.rtl,
+                    style: AppTypography.cairo(fontSize: 14),
+                    decoration: InputDecoration(
+                      hintText: 'ابحث في الأذكار الصحيحة (مثل: الاستخارة، الدين، المطر...)',
+                      hintStyle: AppTypography.cairo(
+                        fontSize: 13,
+                        color: isDark ? Colors.white54 : AppColors.textMuted,
+                      ),
+                      prefixIcon: const Icon(Icons.search_rounded, color: AppColors.gold),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear_rounded),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                            ),
+                      filled: true,
+                      fillColor: isDark
+                          ? AppColors.darkCard
+                          : AppColors.parchment.withValues(alpha: 0.7),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(
+                          color: AppColors.gold.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(
+                          color: AppColors.gold.withValues(alpha: 0.25),
+                        ),
+                      ),
+                    ),
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                ),
+                Expanded(
+                  child: normQuery.isNotEmpty
+                      ? (searchResults.isEmpty
+                          ? Center(
+                              child: Text(
+                                'لم يُعثر على ذكر مطابق للبحث.',
+                                style: AppTypography.cairo(
+                                  fontSize: 14,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(18),
+                              itemCount: searchResults.length,
+                              separatorBuilder: (_, _) => const SizedBox(height: 12),
+                              itemBuilder: (context, index) {
+                                final d = searchResults[index];
+                                final cat = categoryFor(d.category);
+                                return Card(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    side: BorderSide(
+                                      color: AppColors.gold.withValues(alpha: 0.2),
+                                    ),
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(16),
+                                    onTap: cat == null
+                                        ? null
+                                        : () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => AthkarReaderScreen(
+                                                  title: cat['title'] as String,
+                                                  athkarList: cat['list'] as List<DhikrModel>,
+                                                  categoryKey: cat['key'] as String,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            d.categoryArabic,
+                                            style: AppTypography.cairo(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppColors.goldDark,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            d.text,
+                                            maxLines: 3,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.amiri(
+                                              fontSize: 17,
+                                              height: 1.7,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            d.source,
+                                            style: AppTypography.cairo(
+                                              fontSize: 11,
+                                              color: AppColors.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ))
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(18),
+                          itemCount: categories.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 16),
+                          itemBuilder: (context, index) {
           final cat = categories[index];
           final gradient = cat['gradient'] as LinearGradient;
           return Card(
@@ -217,6 +416,9 @@ class AthkarCategoriesScreen extends StatelessWidget {
             ),
           );
         },
+                        ),
+                ),
+              ],
             ),
           ),
         ),
